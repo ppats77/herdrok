@@ -17,24 +17,12 @@
 
 ---
 
-```text
-┌─ work ───────────────────┬──────────────────────────────────────────────────────────────────┐
-│ ● api-refactor           │  claude  ·  ~/code/work                                          │
-│   main                   │                                                                  │
-│ ▲ fix-login   needs you  │  ✻ Running the test suite…                                       │
-│   fix/login              │                                                                  │
-│ ✓ docs        done       │                                                                  │
-│                          ├──────────────────────────────┬───────────────────────────────────┤
-│ agents                   │  ↳ codex review              │  ↳ grok review                    │
-│  ● claude    working     │  Reviewing 3 changed files…  │  No blocking findings.            │
-│    ↳ codex   working     │                              │                                   │
-│    ↳ grok    done        │                              │                                   │
-├──────────────────────────┴──────────────────────────────┴───────────────────────────────────┤
-│ 1 main  2 tests              Claude wk 8% · 5h 3%  │  Codex wk 1%  │  Grok 23%              │
-└─────────────────────────────────────────────────────────────────────────────────────────────┘
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/herdrok-dark.svg">
+  <img alt="A herdrok session in Herdr: spaces and agents in the sidebar, Claude working, codex and grok reviewing beside it, plan usage in the tab bar" src="docs/img/herdrok-light.svg" width="100%">
+</picture>
 
-<sub>A sketch of a session: spaces in the sidebar, agents waiting for you marked ▲, reviewers grouped under the Claude they work for, and every plan's usage in the tab bar.</sub>
+<sub>One session per project: the iTerm2 tab carries the session name, the sidebar shows every space and agent (▲ = waiting for you), reviewers sit under the Claude they work for, and the tab bar shows each plan's usage.</sub>
 
 ## ✨ What you get
 

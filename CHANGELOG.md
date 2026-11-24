@@ -3,6 +3,9 @@
 Every release: a new `VERSION`, an entry here, and a tag `vX.Y.Z` on main.
 `herdrok update` shows the entries added since your version.
 
+## 1.0.1 (2026-11-23)
+- README: a real picture of a herdrok session (light and dark), drawn by `docs/img/make-hero.py`.
+
 ## 1.0.0 (2026-11-23)
 - First public release.
 - `hs`: one command for Herdr sessions (open, new, close), each starting in its project folder; names the iTerm2 tab after the session, in capitals (Herdr's own window title is off).
