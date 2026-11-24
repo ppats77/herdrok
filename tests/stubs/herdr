@@ -1,0 +1,58 @@
+#!/bin/zsh
+# test stub: records calls (with session) and answers the queries the scripts make.
+# Default: every session is running on STUB_VERSION (default 0.9.5).
+# Upgrade tests (STUB_UPGRADE=1): state lives in $STUB_STATE:
+#   running-<session>   exists while that session's server runs; its content = running version
+#   installed-version   what `herdr --version` reports
+sess=${HERDR_SESSION:-default}
+print -r -- "herdr[$sess] $*" >> "$STUB_LOG"
+[[ -n ${HERDR_FAIL:-} ]] && { print "simulated herdr failure" >&2; exit 1; }
+# hs tests (STUB_HS=1): sessions in $STUB_STATE/sessions ("name status" lines),
+# spaces in $STUB_STATE/spaces-<session> ("id label status" lines).
+if [[ -n ${STUB_HS:-} ]]; then
+  if [[ $1 == --session ]]; then sess=$2; shift 2; print -r -- "herdr[$sess] $*" >> "$STUB_LOG"; fi
+  sp=$STUB_STATE/spaces-$sess
+  case "$*" in
+    "session list")
+      print "name                 status   directory   socket"
+      while read -r n st; do print "$n  $st  /x  /x.sock"; done < $STUB_STATE/sessions ;;
+    "status server")
+      if grep -q "^$sess running" $STUB_STATE/sessions 2>/dev/null; then print "status: running"; else print "status: not running"; fi ;;
+    "server") print "$sess running" >> $STUB_STATE/sessions ;;
+    "server stop") sed -i '' "s/^$sess running$/$sess stopped/" $STUB_STATE/sessions ;;
+    "workspace list")
+      out=""; [[ -f $sp ]] && while read -r id lb st; do out+="${out:+,}{\"workspace_id\":\"$id\",\"label\":\"$lb\",\"agent_status\":\"$st\"}"; done < $sp
+      print "{\"result\":{\"workspaces\":[$out]}}" ;;
+    workspace\ create*)
+      n=$(( $(cat $sp 2>/dev/null | wc -l) + 1 )); lb=${${*#*--label }%% *}
+      print "w$n $lb unknown" >> $sp
+      print "{\"result\":{\"root_pane\":{\"pane_id\":\"w$n:p1\"},\"workspace\":{\"workspace_id\":\"w$n\"}}}" ;;
+    workspace\ close*)
+      id=${@[-1]}; [[ -f $sp ]] && { grep -v "^$id " $sp > $sp.t || true; mv $sp.t $sp; } ;;
+    "") print -r -- "attach-cwd[$sess] $PWD" >> "$STUB_LOG" ;;   # attach: also record the folder
+  esac
+  exit 0
+fi
+if [[ -z ${STUB_UPGRADE:-} ]]; then
+  case "$*" in
+    "--version") print "herdr ${STUB_VERSION:-0.9.5}" ;;
+    "--skill") print -- "---"; print "name: herdr"; print -- "---"; print "${STUB_SKILL:-stub herdr skill}" ;;
+    "status server") print "status: running"; print "version: ${STUB_VERSION:-0.9.5}" ;;
+    "server reload-config") print '{"result":{"diagnostics":[],"status":"applied"}}' ;;
+    "integration status") print "claude: not installed" ;;
+    "agent list") print '{"result":{"agents":[]}}' ;;
+    "plugin list --json")   # installed plugin ids, one per line, in $STUB_STATE/plugins
+      ids=(${(f)"$(cat $STUB_STATE/plugins 2>/dev/null)"}); out=""
+      for i in $ids; do out+="${out:+,}{\"plugin_id\":\"$i\"}"; done
+      print "{\"result\":{\"plugins\":[$out],\"type\":\"plugin_list\"}}" ;;
+  esac
+  exit 0
+fi
+run=$STUB_STATE/running-$sess
+case "$*" in
+  "--version") print "herdr $(<$STUB_STATE/installed-version)" ;;
+  "status server") if [[ -e $run ]]; then print "status: running"; print "version: $(<$run)"; else print "status: not running"; fi ;;
+  "agent list") [[ -e $run ]] || exit 1; print '{"result":{"agents":[]}}' ;;
+  "server stop") [[ -e $run ]] || exit 1; rm -f $run; print -r -- "$sess" > $STUB_STATE/stopping-$sess ;;
+esac
+exit 0

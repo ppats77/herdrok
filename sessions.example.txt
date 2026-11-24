@@ -1,0 +1,4 @@
+# Herdr sessions: name, start folder (~ = your home), start at login (yes/no).
+# install.sh copies this file to ~/.config/herdrok/sessions.txt once; edit that copy, not this one.
+# hs adds a line there when you make a new session (hs <name>).
+default   ~    yes

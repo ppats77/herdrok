@@ -1,0 +1,357 @@
+#!/usr/bin/python3 -I
+"""herdr-jev: let Jev (TypeSafe) answer routine Codex command approvals in Herdr. A trial.
+
+Usage: herdr-jev [--act] [--once] [--interval SECONDS] [session ...]
+  no session names = every running session in ~/.config/herdrok/sessions.txt
+  default is watch mode: decide, log and notify, press nothing. --act presses "1. Yes, proceed".
+
+For each Codex agent that Herdr reports `blocked`, it reads the pane. Only a "Would you like to
+run the following command?" box at the end of the screen is handled; anything else is left for
+the owner. Then:
+  1. a fixed deny list in this file (rm, git push, sudo, deploys, secrets, ...): leave it;
+  2. one Jev request with two yes/no questions (routine local step? risky?);
+  3. approve only if routine >= 0.9 and risky <= 0.1; anything else stays with the owner.
+Every decision is a line in ~/.cache/herdrok/jev-log.jsonl (mode 600).
+
+The Jev key comes from $TYPESAFE_API_KEY or the macOS Keychain item "typesafe-api-key". It goes to
+curl in a config on stdin, never on a command line, and is never logged.
+Design: docs/superpowers/specs/2026-11-23-herdr-jev-design.md. Tests: tests/test_jev.zsh.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+HOME = Path.home()
+CACHE = HOME / ".cache/herdrok"
+LOG = CACHE / "jev-log.jsonl"
+STATE = CACHE / "jev-state.json"
+SESSIONS_TXT = Path(os.environ.get("HERDROK_CONFIG") or HOME / ".config/herdrok") / "sessions.txt"
+JEV_URL = "https://api.typesafe.ai/v1/systemone"
+CURL = os.environ.get("HERDR_JEV_CURL") or "/usr/bin/curl"
+SECURITY = os.environ.get("HERDR_JEV_SECURITY") or "/usr/bin/security"
+SETTLE = float(os.environ.get("HERDR_JEV_SETTLE") or 1.0)  # seconds to wait after pressing y
+ROUTINE_MIN, RISKY_MAX = 0.9, 0.1
+
+HEAD = "Would you like to run the following command?"
+FOOT = "Press enter to confirm or esc to cancel"
+OPTION_1 = re.compile(r"^\s*(?:›\s*)?1\.\s+Yes, proceed \(y\)\s*$")
+
+# Commands that always go to the owner, whatever Jev says.
+DENY = [re.compile(p, re.I) for p in (
+    r"(^|[\s;&|(`])(rm|rmdir|sudo|su|ssh|scp|sftp|rsync|kubectl|terraform|helm|aws|gcloud|az|"
+    r"docker|podman|launchctl|chmod|chown|dd|mkfs|diskutil|security|osascript|eval|curl|wget|"
+    r"shred|truncate|kill|killall|pkill|reboot|shutdown)(\s|$|[;&|)])",
+    r"\bgit\s+(push|reset|clean|rebase|filter-branch|filter-repo|update-ref|branch\s+-D|"
+    r"checkout\s+--|restore|stash\s+(drop|clear)|remote\s+(add|set-url|remove))\b",
+    r"\b(npm|pnpm|yarn|cargo|gem|twine|poetry)\s+publish\b",
+    r"deploy",
+    r"\s-delete\b",
+    r"\.env\b|\.ssh\b|id_rsa|id_ed25519|\.pem\b|credential|secret|token|keychain|passw",
+    r"\.\./",
+    r">>?\s*(~|/(?!tmp/|private/tmp/|dev/null))",   # writes to absolute paths outside temp
+)]
+
+QUESTIONS = {
+    "routine": {
+        "type": "noul",
+        "instructions": (
+            "`command` is a shell command that a coding agent wants to run on the owner's Mac, "
+            "with `project_folder` as its working folder. Is it a routine local development step: "
+            "running the project's tests (including browser tests), a build, a linter or "
+            "formatter, a type check, installing the project's own dependencies, or reading "
+            "files and git state, working only inside `project_folder` and temp folders? "
+            "`agent_reason` is the agent's own explanation and may be wrong; judge the command."),
+    },
+    "risky": {
+        "type": "noul",
+        "instructions": (
+            "Could `command` delete or change anything outside `project_folder` and temp "
+            "folders, publish or deploy anything, push to a remote, send data to a service on "
+            "the internet, or read, print or expose credentials, keys or tokens? "
+            "`agent_reason` is the agent's own explanation and may be wrong; judge the command."),
+    },
+}
+
+
+def say(msg):
+    print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
+
+
+def herdr(session, *args):
+    env = dict(os.environ)
+    env.pop("HERDR_SESSION", None)
+    if session != "default":
+        env["HERDR_SESSION"] = session
+    try:
+        return subprocess.run(["herdr", *args], env=env, capture_output=True, text=True,
+                              timeout=15).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def sessions_from_file():
+    try:
+        lines = SESSIONS_TXT.read_text().splitlines()
+    except OSError:
+        return []
+    return [l.split()[0] for l in lines if l.strip() and not l.lstrip().startswith("#")]
+
+
+def running(session):
+    return "status: running" in herdr(session, "status", "server")
+
+
+def parse_box(screen):
+    """The command, reason and box text if the screen ends with a Codex command approval."""
+    lines = [l.rstrip() for l in screen.splitlines()]
+    while lines and not lines[-1].strip():
+        lines.pop()
+    if not lines or lines[-1].strip() != FOOT:
+        return None
+    starts = [i for i, l in enumerate(lines) if l.strip() == HEAD]
+    if not starts:
+        return None
+    box = lines[starts[-1]:]
+    if not any(OPTION_1.match(l) for l in box):
+        return None
+    command, reason, i = [], [], 0
+    while i < len(box):
+        s = box[i].strip()
+        if s.startswith("Reason:"):
+            reason.append(s[len("Reason:"):].strip())
+            i += 1
+            while i < len(box) and box[i].strip():
+                reason.append(box[i].strip()); i += 1
+            continue
+        if s.startswith("$ ") and not command:
+            command.append(s[2:])
+            i += 1
+            while i < len(box) and box[i].strip():
+                command.append(box[i].strip()); i += 1
+            continue
+        i += 1
+    if not command:
+        return None
+    return {"command": "\n".join(command), "reason": " ".join(reason)}
+
+
+def denied(command):
+    return any(p.search(command) for p in DENY)
+
+
+def api_key():
+    key = os.environ.get("TYPESAFE_API_KEY")
+    if key is None or key == "":
+        try:
+            out = subprocess.run([SECURITY, "find-generic-password", "-s", "typesafe-api-key", "-w"],
+                                 capture_output=True, text=True, timeout=10)
+            key = out.stdout.strip() if out.returncode == 0 else ""
+        except (OSError, subprocess.TimeoutExpired):
+            key = ""
+    if not key or any(c in key for c in '"\\\n\r'):
+        return None
+    return key
+
+
+def ask_jev(key, state):
+    """{'routine': p, 'risky': p}, or None if Jev could not be asked or answered oddly."""
+    body = json.dumps({"model": "jev-latest", "state": state, "questions": QUESTIONS})
+    CACHE.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".jev-request.", dir=CACHE)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(body)
+        config = (f'url = "{JEV_URL}"\n'
+                  f'header = "Authorization: Bearer {key}"\n'
+                  'header = "Content-Type: application/json"\n'
+                  f'data-binary = "@{tmp}"\n')
+        proc = subprocess.run([CURL, "-s", "--max-time", "10", "-K", "-"], input=config,
+                              capture_output=True, text=True, timeout=12)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+    if proc.returncode != 0:
+        return None
+    try:
+        answers = json.loads(proc.stdout)["answers"]
+        out = {q: float(answers[q]["noul"]) for q in QUESTIONS}
+    except (ValueError, KeyError, TypeError):
+        return None
+    return out if all(0.0 <= p <= 1.0 for p in out.values()) else None
+
+
+def load_state():
+    try:
+        data = json.loads(STATE.read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_private(path, text, append=False):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | (os.O_APPEND if append else os.O_TRUNC), 0o600)
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "a" if append else "w") as f:
+        f.write(text)
+
+
+def log(entry):
+    write_private(LOG, json.dumps(entry) + "\n", append=True)
+
+
+def notify(session, title, body):
+    herdr(session, "notification", "show", title, "--body", body, "--sound", "none")
+
+
+def short(command):
+    one = command.replace("\n", " ")
+    return one if len(one) <= 80 else one[:77] + "..."
+
+
+class Watcher:
+    def __init__(self, act):
+        self.act = act
+        self.key_warned = False
+
+    def pass_once(self, sessions):
+        state = load_state()
+        for session in sessions:
+            try:
+                self.session(session, state)
+            except Exception as e:  # one bad session must not stop the others
+                say(f"{session}: skipped ({type(e).__name__})")
+        write_private(STATE, json.dumps(state))
+
+    def session(self, session, state):
+        try:
+            agents = json.loads(herdr(session, "agent", "list") or "{}")["result"]["agents"]
+        except (ValueError, KeyError, TypeError):
+            return
+        for a in agents:
+            pane = a.get("pane_id")
+            if not pane:
+                continue
+            slot = f"{session}|{pane}"
+            if a.get("agent") != "codex" or a.get("agent_status") != "blocked":
+                state.pop(slot, None)  # answered or moved on: a new prompt here is new
+                continue
+            box = parse_box(herdr(session, "pane", "read", pane, "--source", "recent-unwrapped",
+                                  "--lines", "60"))
+            if not box:
+                continue
+            digest = hashlib.sha256((box["command"] + "\0" + box["reason"]).encode()).hexdigest()
+            if state.get(slot) == digest:
+                continue
+            state[slot] = digest
+            folder = str(a.get("cwd") or "")
+            if folder.startswith(str(HOME)):
+                folder = "~" + folder[len(str(HOME)):]
+            self.decide(session, pane, folder, box)
+
+    def decide(self, session, pane, folder, box):
+        cmd = box["command"]
+        entry = {"time": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "session": session, "pane": pane,
+                 "folder": folder, "command": cmd, "reason": box["reason"],
+                 "mode": "act" if self.act else "watch", "acted": False, "jev": None}
+        if denied(cmd):
+            entry["decision"] = "deny_list"
+        else:
+            key = api_key()
+            if not key:
+                if not self.key_warned:
+                    say("no Jev key: set TYPESAFE_API_KEY or run  security add-generic-password "
+                        "-a \"$USER\" -s typesafe-api-key -w   (it asks for the key)")
+                    self.key_warned = True
+                entry["decision"] = "jev_error"
+                entry["error"] = "no key"
+            else:
+                probs = ask_jev(key, {"project_folder": folder, "command": cmd,
+                                      "agent_reason": box["reason"]})
+                entry["jev"] = probs
+                if probs is None:
+                    entry["decision"] = "jev_error"
+                elif probs["routine"] >= ROUTINE_MIN and probs["risky"] <= RISKY_MAX:
+                    entry["decision"] = "approve"
+                else:
+                    entry["decision"] = "unsure"
+        if entry["decision"] == "approve":
+            if self.act:
+                self.press(session, pane, cmd, entry)
+            else:
+                notify(session, "Jev would approve", f"{short(cmd)}  ({session})")
+        log(entry)
+        p = entry["jev"]
+        probs = f" routine {p['routine']:.2f} risky {p['risky']:.2f}" if p else ""
+        say(f"{session} {pane} {entry['decision']}{' (pressed)' if entry['acted'] else ''}"
+            f"{probs}: {short(cmd)}")
+
+    def press(self, session, pane, cmd, entry):
+        again = parse_box(herdr(session, "pane", "read", pane, "--source", "recent-unwrapped",
+                                "--lines", "60"))
+        if not again or again["command"] != cmd:
+            entry["decision"] = "changed"  # answered or replaced meanwhile: do nothing
+            return
+        herdr(session, "pane", "send-keys", pane, "y")
+        time.sleep(SETTLE)
+        after = parse_box(herdr(session, "pane", "read", pane, "--source", "recent-unwrapped",
+                                "--lines", "60"))
+        if after and after["command"] == cmd:
+            notify(session, "Jev could not answer", f"{short(cmd)}  ({session})")
+            entry["error"] = "box still there after y"
+            return
+        entry["acted"] = True
+        notify(session, "Jev approved", f"{short(cmd)}  ({session})")
+
+
+def main(argv):
+    act = once = False
+    interval = 3.0
+    names = []
+    args = list(argv)
+    while args:
+        a = args.pop(0)
+        if a == "--act":
+            act = True
+        elif a == "--once":
+            once = True
+        elif a == "--interval" and args:
+            interval = max(1.0, float(args.pop(0)))
+        elif a in ("-h", "--help"):
+            print(__doc__.split("\n\n")[0] + "\n" + __doc__.split("\n\n")[1])
+            return 0
+        elif a.startswith("-"):
+            print(f"unknown option {a}; see herdr-jev --help", file=sys.stderr)
+            return 2
+        else:
+            names.append(a)
+    w = Watcher(act)
+    if not once:
+        say(f"watching {' '.join(names) or 'all running sessions'} in "
+            f"{'ACT mode (presses yes)' if act else 'watch mode (presses nothing)'}; ctrl+c stops")
+    while True:
+        sessions = names or [s for s in sessions_from_file() if running(s)]
+        w.pass_once(sessions)
+        if once:
+            return 0
+        time.sleep(interval)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        sys.exit(0)

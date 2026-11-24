@@ -1,0 +1,33 @@
+› so what to do
+• Ran cat docs/notes.md; git status --short; rg -n 'parseConfig' src
+  └ Notes for the next step.
+
+    ```sh
+    + 62 lines (⌃t to expand)
+
+• Ran npm test > /private/tmp/app-four-unit.log 2>&1
+  └ (no output)
+
+• Ran tail -20 /private/tmp/app-four-unit.log
+  └    Start at  10:34:00
+       Duration  7.83s (transform 199ms, setup 0ms, import 253ms, tests 757ms, environment 0ms)
+
+    + 17 lines (⌃t to expand)
+
+• Running CI=1 npx playwright test
+
+
+  Would you like to run the following command?
+
+  Environment: local
+
+  Reason: May I run the full CI browser suite with Chromium and the local test servers outside the macOS sandbox?
+
+  $ CI=1 npx playwright test
+
+
+› 1. Yes, proceed (y)
+  2. Yes, and don't ask again for commands that start with `CI=1 npx playwright test` (p)
+  3. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel

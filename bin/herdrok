@@ -1,0 +1,49 @@
+#!/bin/zsh
+# herdrok — the version of this setup, and updates from GitHub.
+#
+#   herdrok version          the installed version
+#   herdrok update --check   is a newer version out? (exit 0 = up to date, 10 = newer one, 1 = error)
+#   herdrok update           get it: show what changed, move this clone forward, rerun install.sh
+#
+# Releases are commits on main with a new VERSION, a CHANGELOG.md entry and a tag vX.Y.Z.
+# An update never overwrites your edits: local changes or local commits make it stop and say why.
+set -euo pipefail
+
+repo=${0:A:h:h}
+installer=${HERDROK_INSTALL:-$repo/install.sh}
+die(){ print -r -- "herdrok: $*" >&2; exit 1; }
+g(){ git -C $repo "$@"; }
+current=$(<$repo/VERSION)
+
+case ${1:-} in
+  version|-v|--version) print -r -- "herdrok $current"; exit 0 ;;
+  update) ;;
+  *) sed -n '2,9p' $0 | sed 's/^# \{0,1\}//'; exit 0 ;;
+esac
+check=0; [[ ${2:-} == --check ]] && check=1
+
+g fetch --quiet --tags origin main 2>/dev/null \
+  || die "could not reach $(g remote get-url origin 2>/dev/null || print origin). Check the network and try again."
+latest=$(g show origin/main:VERSION 2>/dev/null) || die "origin/main has no VERSION file"
+if g merge-base --is-ancestor origin/main HEAD 2>/dev/null; then
+  print -r -- "herdrok $current is up to date."; exit 0
+fi
+if (( check )); then
+  print -r -- "herdrok $current → $latest is available. Get it with: herdrok update"; exit 10
+fi
+
+branch=$(g symbolic-ref --short -q HEAD || print "(no branch)")
+[[ $branch == main ]] || die "this clone is on $branch; updates come to main. Switch with: git -C $repo switch main"
+[[ -z "$(g status --porcelain)" ]] || die "you have local changes in $repo, so nothing was updated:
+$(g status --short | sed 's/^/  /')
+Commit them, or put them aside with: git -C $repo stash   (git -C $repo stash pop brings them back)"
+old=$(g rev-parse HEAD)
+g merge --ff-only --quiet origin/main 2>/dev/null \
+  || die "this clone has commits that are not on GitHub, so it can't simply move forward to $latest.
+See them with: git -C $repo log origin/main..HEAD   Then rebase or drop them and rerun herdrok update."
+
+print -r -- "herdrok $current → $latest. What changed:"
+g diff $old HEAD -- CHANGELOG.md | sed -n 's/^+\([^+].*\)$/  \1/p'
+print
+print -r -- "Rerunning install.sh to put the new version in place…"
+$installer

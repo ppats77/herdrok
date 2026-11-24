@@ -1,0 +1,40 @@
+#!/bin/zsh
+# test stub: records calls; "loaded" state kept as marker files in $STUB_STATE.
+# Upgrade tests (STUB_UPGRADE=1) also model the job's process:
+#   a job "has a pid" while running-<session> exists, or while stopping-<session> still
+#   has polls left (STUB_STOP_POLLS, default 0 = stops at once).
+#   kickstart without -k is a no-op while the job still has a pid (real launchd behaviour).
+print -r -- "launchctl $*" >> "$STUB_LOG"
+sess_of(){ local l=${1##*/}; [[ $l == dev.herdr.server ]] && print default || print ${l#dev.herdr.session.}; }
+haspid(){ # haspid <session>: also counts down a slow stop
+  local s=$1 f=$STUB_STATE/stopping-$1
+  [[ -e $STUB_STATE/running-$s ]] && return 0
+  if [[ -e $f ]]; then
+    local left=$(<$STUB_STATE/stoppolls-$s 2>/dev/null || print ${STUB_STOP_POLLS:-0})
+    if (( left > 0 )); then print $((left-1)) > $STUB_STATE/stoppolls-$s; return 0; fi
+    rm -f $f $STUB_STATE/stoppolls-$s
+  fi
+  return 1
+}
+case $1 in
+  print)
+    [[ -e $STUB_STATE/${2##*/} ]] || exit 113
+    if [[ -n ${STUB_UPGRADE:-} ]] && haspid $(sess_of $2); then print "	pid = 4242"; fi
+    print "	state = running"
+    # like the real launchctl: much more after the pid line (a reader that stops early gets SIGPIPE)
+    [[ -n ${STUB_UPGRADE:-} ]] && { repeat 4000 print "	endpoints = { \"com.example.service.endpoint\" = { port = 0 } }"; } 2>/dev/null
+    exit 0 ;;
+  bootstrap) [[ -n ${STUB_BOOTSTRAP_FAIL:-} ]] && exit 5
+             label=$(/usr/bin/sed -n 's|.*<key>Label</key><string>\(.*\)</string>.*|\1|p' "$3"); : > "$STUB_STATE/$label" ;;
+  bootout)   rm -f "$STUB_STATE/${2##*/}" ;;
+  kickstart)
+    if [[ -n ${STUB_HS:-} ]]; then   # hs tests: starting the job starts the session
+      s=$(sess_of ${@[-1]}); sed -i '' "s/^$s stopped$/$s running/" $STUB_STATE/sessions; exit 0; fi
+    [[ -n ${STUB_UPGRADE:-} ]] || exit 0
+    if [[ $2 == -k ]]; then target=$3; force=1; else target=$2; force=; fi
+    s=$(sess_of $target)
+    if [[ -z $force ]] && haspid $s; then exit 0; fi   # still running: plain kickstart does nothing
+    rm -f $STUB_STATE/stopping-$s $STUB_STATE/stoppolls-$s
+    cp $STUB_STATE/installed-version $STUB_STATE/running-$s ;;
+esac
+exit 0

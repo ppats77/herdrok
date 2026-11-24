@@ -1,0 +1,83 @@
+#!/bin/zsh
+# Upgrade herdr via Homebrew, then restart every herdr session whose server is not running
+# the installed version (every sessions.txt session with a login item; on-demand sessions
+# that hs started are only named, with how to restart them). A running server keeps its old binary
+# until it is restarted, so this also catches sessions a previous run did not restart.
+# Usage: herdr-upgrade [-y]   (-y = restart without asking)
+set -euo pipefail
+
+yes=0; [[ "${1:-}" == "-y" ]] && yes=1
+uid=$(id -u)
+wait_s=${HERDR_UPGRADE_WAIT:-15}     # how long to wait for a server to stop / start
+# every session in the owner's sessions.txt (~/.config/herdrok, not in the repo); each one's login item label
+sessions=(${(f)"$(awk '!/^[[:space:]]*(#|$)/ {print $1}' ${HERDROK_CONFIG:-$HOME/.config/herdrok}/sessions.txt 2>/dev/null || true)"})
+(( ${#sessions} )) || sessions=(default)
+typeset -A label
+for s in $sessions; do if [[ $s == default ]]; then label[$s]=dev.herdr.server; else label[$s]=dev.herdr.session.$s; fi; done
+
+h(){ # h <session> <herdr args...>: talk to one session (default = no HERDR_SESSION at all)
+  local s=$1; shift
+  if [[ $s == default ]]; then (unset HERDR_SESSION; herdr "$@"); else HERDR_SESSION=$s herdr "$@"; fi
+}
+running_version(){ # prints the session's server version, or nothing if it is not running
+  local st; st=$(h $1 status server 2>/dev/null || true)
+  [[ $st == *"status: running"* ]] && print -r -- "$st" | sed -n 's/^version: //p'
+  return 0
+}
+loaded(){ launchctl print gui/$uid/${label[$1]} >/dev/null 2>&1; }
+has_pid(){ # no `| grep -q`: grep stops reading at the first match, and with pipefail the cut-off
+  # launchctl (SIGPIPE) made a running job look stopped at random
+  local out; out=$(launchctl print gui/$uid/${label[$1]} 2>/dev/null) || return 1
+  [[ $out =~ $'(^|\n)[[:space:]]*pid = ' ]]
+}
+
+old=$(herdr --version | awk '{print $2}')
+brew update --quiet || true
+brew upgrade herdr || true
+new=$(herdr --version | awk '{print $2}')
+[[ $old != $new ]] && print "herdr upgraded: $old -> $new" || print "herdr $new is the newest Homebrew version"
+
+# which sessions need a (re)start?
+stale=()
+for s in $sessions; do
+  if ! loaded $s; then # no login item: hs started it; restarting it is the owner's call
+    v=$(running_version $s)
+    [[ -n $v && $v != $new ]] && print "  $s: running $v, started by hs (no login item), so not restarted here. To move it to $new: hs close $s, then hs $s"
+    continue
+  fi
+  v=$(running_version $s)
+  if [[ -z $v ]]; then print "  $s: not running, will start it"; stale+=$s
+  elif [[ $v != $new ]]; then print "  $s: running $v, will restart it on $new"; stale+=$s
+  fi
+done
+if (( ${#stale} == 0 )); then print "All herdr sessions are up to date ($new). Nothing restarted."; exit 0; fi
+
+# count agents in the sessions we are about to restart (a stopped session has none)
+agents=0
+for s in $stale; do
+  n=$({ h $s agent list 2>/dev/null || true; } | python3 -c 'import json,sys
+try: print(len(json.load(sys.stdin)["result"]["agents"]))
+except Exception: print(0)')
+  agents=$(( agents + n ))
+done
+print "Restarting keeps spaces, tabs, panes and folders. It ends running programs and clears scrollback; Claude sessions are resumed."
+(( agents > 0 )) && print "Agents running in those sessions right now: $agents (anything mid-task will be interrupted)."
+if (( ! yes )); then
+  read -q "?Restart ${stale[*]} now? [y/N] " || { print; print "Skipped. Run herdr-upgrade again when ready; it restarts whatever is still on an old version."; exit 0; }
+  print
+fi
+
+problems=0
+for s in $stale; do
+  job=gui/$uid/${label[$s]}
+  h $s server stop >/dev/null 2>&1 || true
+  # wait for the old process to exit: a plain kickstart does nothing while it still runs
+  for (( i = 0; i < wait_s * 2; i++ )); do has_pid $s || break; sleep 0.5; done
+  if has_pid $s; then print "  $s: old server did not stop in ${wait_s}s, forcing a restart"; launchctl kickstart -k $job
+  else launchctl kickstart $job; fi
+  v=""
+  for (( i = 0; i < wait_s * 2; i++ )); do v=$(running_version $s); [[ -n $v ]] && break; sleep 0.5; done
+  if [[ $v == $new ]]; then print "  $s: running $new"
+  else print "  ! $s: ${v:+still on $v}${v:-not running} after restart; see ~/Library/Logs/herdr-*launchd.log"; problems=$((problems+1)); fi
+done
+(( problems == 0 )) || exit 1

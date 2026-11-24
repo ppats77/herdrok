@@ -1,0 +1,2 @@
+#!/bin/zsh
+print -r -- "codex $*" >> "$STUB_LOG"

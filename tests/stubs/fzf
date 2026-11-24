@@ -1,0 +1,10 @@
+#!/bin/zsh
+# test stub: records that the arrow-key menu was used, then "picks" a line.
+# STUB_FZF_PICKS="3 1" picks line 3 in the first menu, line 1 in the second (default: 1).
+# A pick of 0 is esc: nothing printed, exit 130, like real fzf.
+print -r -- "fzf $*" >> "$STUB_LOG"
+lines=(${(f)"$(cat)"})
+picks=(${=STUB_FZF_PICKS:-1}); n=$(( $(cat $STUB_STATE/fzf-calls 2>/dev/null || print 0) + 1 ))
+print $n > $STUB_STATE/fzf-calls
+(( ${picks[$n]:-1} == 0 )) && exit 130
+print -r -- "${lines[${picks[$n]:-1}]}"

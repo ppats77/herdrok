@@ -1,0 +1,287 @@
+#!/bin/zsh
+# hs — herdr sessions, one command: open, make, close.
+#
+#   hs                         menu: pick a session to open, make a new one, or close one
+#   hs <session>               open that session (made if it doesn't exist yet)
+#   hs close [session] [-y]    stop a session (asks first; -y doesn't). Its spaces are saved:
+#                              hs <session> brings them back. Picks from a list if left out.
+#   hs help | keys             workflow cheat sheet | shortcuts cheat sheet
+#
+# herdr-session is the same command with a longer name.
+#
+# hs handles sessions only. Spaces are made and closed inside Herdr (ctrl+b shift+n / shift+d).
+#
+# Every session has a start folder, listed in your own sessions.txt in ~/.config/herdrok
+# (or $HERDROK_CONFIG; not in this repo). Opening a session starts from its folder: a session
+# with no spaces gets its first one there (Herdr itself would use ~), and new spaces follow it.
+# A new session asks for its folder (menu) or takes the current one (hs <name>) and is saved
+# to sessions.txt; it starts at login only if that line says "yes" and install.sh runs.
+# hs help shows your own ~/.config/herdrok/workflow.md if you have one. In iTerm2 the tab is
+# named after the session.
+set -euo pipefail
+
+repo=${0:A:h:h}
+conf=${HERDROK_CONFIG:-$HOME/.config/herdrok}   # the owner's own files: sessions.txt, workflow.md
+sessions_file=$conf/sessions.txt
+typeset -A start_dir at_login
+load_sessions(){ # sessions.txt: "<name> <folder, ~ allowed> <yes|no>"
+  start_dir=(); at_login=(); local n d l _
+  [[ -f $sessions_file ]] || return 0
+  while read -r n d l _; do
+    [[ -z $n || $n == \#* ]] && continue
+    [[ $d == "~" ]] && d=$HOME; [[ $d == "~/"* ]] && d=$HOME/${d#\~/}
+    start_dir[$n]=$d; at_login[$n]=$l
+  done < $sessions_file
+}
+load_sessions
+tilde(){ # show a path with ~ for the home folder
+  local p=${1:A} h=${HOME:A}
+  if [[ $p == $h ]]; then print -r -- "~"; elif [[ $p == $h/* ]]; then print -r -- "~/${p#$h/}"; else print -r -- $p; fi
+}
+remember(){ # remember <session> <folder>: add a new session to sessions.txt
+  local s=$1 d=$2
+  [[ -n ${start_dir[$s]:-} ]] && return 0
+  [[ $d != *" "* ]] || die "folder paths with spaces can't go in sessions.txt: $d"
+  mkdir -p ${sessions_file:h}
+  print -r -- "${(r:9:)s} ${(r:34:)$(tilde $d)} no" >> $sessions_file
+  start_dir[$s]=${d:A}
+  say "new session ${B}$s${R} starts in ${C_TEAL}$(tilde $d)${R} ${C_DIM}(saved to $(tilde $sessions_file); set \"yes\" there + run install.sh to start it at login)${R}"
+}
+
+# ---- look: Catppuccin, like Herdr's theme; light or dark follows macOS ------------------------
+dark=0; [[ "$(defaults read -g AppleInterfaceStyle 2>/dev/null || true)" == Dark ]] && dark=1
+if [[ ( -t 1 || -t 2 ) && -z ${NO_COLOR:-} ]]; then
+  rgb(){ print -n "\e[38;2;$1;$2;$3m"; }
+  if (( dark )); then  # mocha
+    C_ACC=$(rgb 203 166 247) C_TXT=$(rgb 205 214 244) C_DIM=$(rgb 127 132 156) C_WORK=$(rgb 249 226 175)
+    C_NEED=$(rgb 243 139 168) C_DONE=$(rgb 166 227 161) C_IDLE=$(rgb 166 173 200) C_TEAL=$(rgb 148 226 213)
+  else                 # latte
+    C_ACC=$(rgb 136 57 239) C_TXT=$(rgb 76 79 105) C_DIM=$(rgb 140 143 161) C_WORK=$(rgb 223 142 29)
+    C_NEED=$(rgb 210 15 57) C_DONE=$(rgb 64 160 43) C_IDLE=$(rgb 108 111 133) C_TEAL=$(rgb 23 146 153)
+  fi
+  B=$'\e[1m' R=$'\e[0m'
+else
+  C_ACC= C_TXT= C_DIM= C_WORK= C_NEED= C_DONE= C_IDLE= C_TEAL= B= R=
+fi
+if (( dark )); then
+  FZF_COLORS='fg:#cdd6f4,bg:-1,hl:#cba6f7,fg+:#cdd6f4,bg+:#313244,hl+:#cba6f7,border:#585b70,label:#cba6f7,header:#7f849c,prompt:#cba6f7,pointer:#f5c2e7,marker:#a6e3a1,info:#7f849c,spinner:#f5c2e7,preview-border:#45475a,separator:#45475a'
+else
+  FZF_COLORS='fg:#4c4f69,bg:-1,hl:#8839ef,fg+:#4c4f69,bg+:#ccd0da,hl+:#8839ef,border:#9ca0b0,label:#8839ef,header:#8c8fa1,prompt:#8839ef,pointer:#ea76cb,marker:#40a02b,info:#8c8fa1,spinner:#ea76cb,preview-border:#bcc0cc,separator:#bcc0cc'
+fi
+
+say(){ print -r -- "${C_ACC}›${R} $*"; }
+die(){ print -r -- "${C_NEED}✗${R} $*" >&2; exit 1; }
+badge(){ # badge <agent_status>: coloured icon + word
+  case $1 in
+    working) print -rn -- "${C_WORK}● working${R}" ;;
+    blocked) print -rn -- "${C_NEED}▲ needs you${R}" ;;
+    done)    print -rn -- "${C_DONE}✓ done${R}" ;;
+    idle)    print -rn -- "${C_IDLE}○ idle${R}" ;;
+    *)       print -rn -- "${C_DIM}· shell${R}" ;;
+  esac
+}
+
+# ---- talking to herdr ------------------------------------------------------------------------
+hx(){ # hx <session> <herdr args...>; default = no HERDR_SESSION at all (an empty one is an error)
+  local s=$1; shift
+  if [[ $s == default ]]; then (unset HERDR_SESSION; herdr "$@"); else HERDR_SESSION=$s herdr "$@"; fi
+}
+running(){ local st; st=$(hx $1 status server 2>/dev/null || true); [[ $st == *"status: running"* ]]; }
+sessions(){ # "name status" for every session herdr knows
+  herdr session list 2>/dev/null | awk 'NR > 1 && NF >= 2 { print $1, $2 }' || true
+}
+spaces(){ # spaces <session>: "id<TAB>label<TAB>status" lines
+  running $1 || return 0
+  hx $1 workspace list 2>/dev/null | python3 -I -c '
+import json, sys
+try: ws = json.load(sys.stdin)["result"]["workspaces"]
+except Exception: ws = []
+for w in ws: print(w.get("workspace_id", ""), w.get("label", ""), w.get("agent_status", ""), sep="\t")' || true
+}
+valid(){ [[ $1 =~ '^[A-Za-z0-9._-]+$' ]]; }
+dir_for(){ print -r -- "${start_dir[$1]:-$PWD}"; }
+
+ensure_session(){ # start a session's server if it isn't running (new sessions too)
+  local s=$1
+  [[ -d $(dir_for $s) ]] || die "$(dir_for $s) is missing: the $s session starts there. Clone it there first."
+  running $s && return 0
+  # a session with a login item is started through launchd, so launchd keeps managing it
+  local job=dev.herdr.session.$s; [[ $s == default ]] && job=dev.herdr.server
+  if launchctl print gui/$(id -u)/$job >/dev/null 2>&1; then
+    launchctl kickstart gui/$(id -u)/$job >/dev/null 2>&1 || true
+  else
+    (cd "$(dir_for $s)" && HERDR_SESSION=$s nohup herdr server >/dev/null 2>&1 &)
+  fi
+  for i in {1..20}; do running $s && return 0; sleep 0.25; done
+  die "session $s didn't start; see ~/.config/herdr/sessions/$s/herdr-server.log"
+}
+
+attach(){ # attach <session>
+  local s=$1
+  # with no spaces Herdr makes the first one in ~ (nothing to "follow"): make it in the session folder
+  if running $s && [[ -z "$(spaces $s)" ]]; then
+    hx $s workspace create --label $s --cwd "$(dir_for $s)" --focus >/dev/null || true
+  fi
+  if [[ ${HERDR_ENV:-} == 1 ]]; then
+    print -r -- "${C_DIM}You're inside Herdr already. Press ${R}${B}ctrl+b q${R}${C_DIM} to detach, then run ${R}${B}hs $s${R}"
+    return 0
+  fi
+  cd -P "$(dir_for $s)"   # Herdr makes a session's first space in the folder it is opened from
+  # iTerm2: name the tab and window after the session, in capitals (OSC 1 = tab, OSC 2 = window).
+  # Herdr's own title is off in config.toml (window_title = ""), so this one stays.
+  [[ ${TERM_PROGRAM:-} == iTerm.app ]] && print -n -- $'\e]1;'"${s:u}"$'\a\e]2;'"${s:u}"$'\a'
+  if [[ $s == default ]]; then unset HERDR_SESSION; exec herdr; else exec herdr --session $s; fi
+}
+
+open_session(){ # open_session <session> [folder for a new one]
+  valid $1 || die "session names may use letters, digits, . _ - (got: $1)"
+  remember $1 ${2:-$PWD}; ensure_session $1; attach $1
+}
+
+close_session(){ # close_session <session>: stop its server; asks first unless yes=1
+  local s=$1 sp work=0 need=0
+  [[ -n "$(sessions | awk -v s=$s '$1 == s')" ]] || die "no session called $s (see: hs)"
+  if ! running $s; then say "${B}$s${R} is already closed"; return 0; fi
+  for sp in ${(f)"$(spaces $s)"}; do
+    case ${sp[(ws:	:)3]} in working) work=$((work+1)) ;; blocked) need=$((need+1)) ;; esac
+  done
+  (( work )) && say "${C_WORK}● $work agent(s) working in $s: closing stops them mid-task${R}"
+  (( need )) && say "${C_NEED}▲ $need agent(s) in $s waiting for you (needs you): closing stops them${R}"
+  [[ ${HERDR_ENV:-} == 1 && ${HERDR_SESSION:-default} == $s ]] && \
+    say "${C_NEED}you are in $s right now: this Herdr window closes too${R}"
+  if (( ! yes )); then
+    local a; a=$(ask "close session $s? programs running in it end; its spaces are kept [y/N]")
+    [[ $a == [yY]* ]] || { say "kept ${B}$s${R} running"; return 0; }
+  fi
+  hx $s server stop >/dev/null 2>&1 || true
+  local i; for i in {1..40}; do running $s || break; sleep 0.25; done
+  running $s && die "$s is still running; try: herdr --session $s server stop"
+  local more=""; [[ ${at_login[$s]:-} == yes ]] && more="; it also starts again at login"
+  say "closed ${B}$s${R} ${C_DIM}(its spaces are saved: ${R}${B}hs $s${R}${C_DIM} opens it again$more)${R}"
+}
+
+sheet(){ # sheet <path>
+  local f=$1
+  if [[ -n ${HS_VIEWER:-} ]]; then exec ${=HS_VIEWER} $f; fi
+  local style=light; (( dark )) && style=dark
+  local glow; glow=$(command -v glow || echo /opt/homebrew/bin/glow)
+  if [[ -x $glow ]]; then
+    # glow hangs probing some terminals: run it detached from the tty, page with less
+    python3 -I -c 'import os,sys; os.setsid(); os.execv(sys.argv[1], sys.argv[1:])' \
+      $glow -s $style -w 100 $f </dev/null | less -R
+  else less $f; fi
+  exit 0
+}
+
+# ---- menus -----------------------------------------------------------------------------------
+session_rows(){ # "<key>\t<pretty line>" per session, then the new-session row
+  local n st line nsp need sp="" word extra
+  for line in ${(f)"$(sessions)"}; do
+    n=${line%% *}; st=${line#* }; nsp=0; need=0
+    if [[ $st == running ]]; then
+      for sp in ${(f)"$(spaces $n)"}; do [[ -n $sp ]] || continue; nsp=$((nsp+1)); [[ ${sp[(ws:	:)3]} == blocked ]] && need=$((need+1)); done
+      st="${C_DONE}● running${R}"
+    else st="${C_DIM}○ stopped${R}"; fi
+    word="spaces"; (( nsp == 1 )) && word="space"
+    extra=""; (( need > 0 )) && extra="   ${C_NEED}▲ $need needs you${R}"
+    print -r -- "$n	${B}${C_TXT}${(r:10:)n}${R}  $st   ${C_DIM}$nsp $word${R}$extra"
+  done
+  print -r -- "+session	${C_ACC}+ new session…${R}"
+  [[ -n "$(sessions | awk '$2 == "running"')" ]] && print -r -- "+close	${C_NEED}✕ close a session…${R}"
+  return 0
+}
+running_rows(){ # session_rows for running sessions only, without the extra rows
+  local r; for r in ${(f)"$(session_rows)"}; do
+    [[ $r == +* || $r == *stopped* ]] || print -r -- "$r"; done
+}
+folder_rows(){ # where a new session could start: here first, then ~/code/* and ~/Projects/*
+  local here=${PWD:A} d
+  print -r -- "$here	${C_TEAL}$(tilde $here)${R}  ${C_DIM}(current folder)${R}"
+  for d in $HOME/code/*(N/) $HOME/Projects/*(N/); do
+    [[ ${d:A} == $here ]] && continue
+    print -r -- "$d	${C_TXT}$(tilde $d)${R}"
+  done
+  print -r -- "+path	${C_ACC}+ type a path…${R}"
+}
+preview(){ # preview <key>: right-hand pane of the session menu
+  local s=$1
+  if [[ $s == +session ]]; then print -r -- "${C_DIM}Make a new herdr session and open it."; print; print -r -- "It works at once but won't start at login.${R}"; return; fi
+  if [[ $s == +close ]]; then print -r -- "${C_DIM}Stop a running session."; print; print -r -- "Its spaces are saved; hs <session> opens it again.${R}"; return; fi
+  print -r -- "${B}${C_ACC}$s${R}  ${C_DIM}$(dir_for $s | sed "s|^$HOME|~|")${R}"; print
+  local any=0 sp
+  for sp in ${(f)"$(spaces $s)"}; do [[ -n $sp ]] || continue; any=1
+    print -r -- "  ${(r:24:)${sp[(ws:	:)2]}} $(badge ${sp[(ws:	:)3]})"; done
+  (( any )) || print -r -- "  ${C_DIM}no spaces yet${R}"
+}
+
+yes=0           # 1 = close without asking (hs close -y)
+esc_word=quit   # what esc does in the list being shown: "quit" on the session list, "back" below it
+pick(){ # pick <prompt> <label> <rows...>: prints the chosen key; nothing on esc / empty answer
+  local prompt=$1 label=$2; shift 2
+  # stdout is captured by $(...) here, so decide by keyboard (stdin) and screen (stderr);
+  # fzf reads keys from and draws on the terminal itself
+  if [[ -t 0 && -t 2 ]] && command -v fzf >/dev/null; then
+    local extra=()
+    [[ $label == sessions || $label == "close a session" ]] && extra=(--preview "$0 __preview {1}" --preview-window 'right,45%,border-left,wrap')
+    print -rl -- "$@" | fzf --ansi --delimiter '	' --with-nth 2.. --no-sort --layout reverse \
+      --margin 1,2 --padding 1,2 --border rounded --border-label " ✦ herdr · $label " \
+      --border-label-pos 3 --prompt "$prompt › " --pointer '▶' --info inline-right \
+      --header "enter choose · esc $esc_word · type to filter" --header-first --color "$FZF_COLORS" \
+      $extra | cut -f1
+  else  # numbered fallback (no fzf, or not a terminal)
+    print -r -- "${B}${C_ACC}✦ herdr · $label${R}  ${C_DIM}(enter alone: $esc_word)${R}" >&2
+    local i=1 row; for row in "$@"; do print -r -- "  ${C_ACC}$i${R}  ${row#*	}" >&2; i=$((i+1)); done
+    local n; read -r "n?${C_ACC}$prompt ›${R} " || return 0
+    [[ $n == <-> ]] && (( n >= 1 && n <= $# )) && print -r -- "${${@[$n]}%%	*}"
+  fi
+}
+ask(){ local v; read -r "v?${C_ACC}$1 ›${R} " || true; print -r -- "$v"; }
+
+menu(){ # the session list; esc there quits, esc in a list below it comes back here
+  local s d
+  while true; do
+    esc_word=quit
+    s=$(pick session sessions ${(f)"$(session_rows)"}) || exit 0
+    [[ -n $s ]] || exit 0
+    esc_word=back
+    case $s in
+      +session)
+        s=$(ask "session name (enter alone: back)"); [[ -n $s ]] || continue
+        valid $s || die "session names may use letters, digits, . _ - (got: $s)"
+        if [[ -n ${start_dir[$s]:-} ]]; then open_session $s; return; fi
+        d=$(pick folder "folder for $s" ${(f)"$(folder_rows)"}) || continue
+        [[ -n $d ]] || continue
+        if [[ $d == +path ]]; then d=$(ask "folder path (enter alone: back)"); [[ -n $d ]] || continue; d=${d/#\~/$HOME}; fi
+        [[ -d $d ]] || die "no such folder: $d"
+        open_session $s $d; return ;;
+      +close)
+        s=$(pick session "close a session" ${(f)"$(running_rows)"}) || continue
+        [[ -n $s ]] || continue
+        close_session $s; continue ;;
+      *) open_session $s; return ;;
+    esac
+  done
+}
+
+# ---- main ------------------------------------------------------------------------------------
+case ${1:-} in
+  "")         menu ;;
+  help)       if [[ -f $conf/workflow.md ]]; then sheet $conf/workflow.md; else sheet $repo/cheatsheets/shortcuts.md; fi ;;
+  keys)       sheet $repo/cheatsheets/shortcuts.md ;;
+  -h|--help)  sed -n '2,20p' $0 | sed 's/^# \{0,1\}//' ;;
+  __preview)  preview ${2:-} ;;
+  close)
+    shift; yes=0; args=()
+    for a in "$@"; do if [[ $a == -y || $a == --yes ]]; then yes=1; else args+=$a; fi; done
+    if (( ${#args} == 0 )); then
+      cs=$(pick session "close a session" ${(f)"$(running_rows)"}) || exit 0
+      [[ -n $cs ]] || exit 0; args=($cs)
+    fi
+    (( ${#args} == 1 )) || die "hs close takes one session. Spaces are closed inside Herdr: ctrl+b shift+d"
+    valid ${args[1]} || die "session names may use letters, digits, . _ - (got: ${args[1]})"
+    close_session ${args[1]} ;;
+  *)
+    valid $1 || die "session names may use letters, digits, . _ - (got: $1)"
+    (( $# == 1 )) || die "hs only opens sessions: hs $1. Spaces live inside Herdr: ctrl+b shift+n makes one, ctrl+b shift+d closes one"
+    open_session $1 ;;
+esac

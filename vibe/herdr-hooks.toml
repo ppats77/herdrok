@@ -1,0 +1,39 @@
+# >>> herdrok: Herdr status for Mistral Vibe (managed by ~/code/herdrok/install.sh; edits here are replaced) >>>
+# Herdr 0.9.5 has no built-in Vibe support, so these hooks report Vibe's state to Herdr.
+# The script prints nothing and always exits 0, so it never blocks or changes Vibe's work.
+[[hooks]]
+name = "herdrok-herdr-session-start"
+type = "session_start"
+command = "\"$HOME/.local/bin/herdr-vibe-hook\""
+timeout = 5.0
+description = "Herdr: session started (idle, resumable)"
+
+[[hooks]]
+name = "herdrok-herdr-pre-agent"
+type = "pre_agent"
+command = "\"$HOME/.local/bin/herdr-vibe-hook\""
+timeout = 5.0
+description = "Herdr: working"
+
+[[hooks]]
+name = "herdrok-herdr-notification"
+type = "notification"
+command = "\"$HOME/.local/bin/herdr-vibe-hook\""
+timeout = 5.0
+description = "Herdr: needs you / turn done"
+
+[[hooks]]
+name = "herdrok-herdr-post-agent"
+type = "post_agent"
+match = "main"
+command = "\"$HOME/.local/bin/herdr-vibe-hook\""
+timeout = 5.0
+description = "Herdr: idle"
+
+[[hooks]]
+name = "herdrok-herdr-session-end"
+type = "session_end"
+command = "\"$HOME/.local/bin/herdr-vibe-hook\""
+timeout = 5.0
+description = "Herdr: release"
+# <<< herdrok: Herdr status for Mistral Vibe <<<

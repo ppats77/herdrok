@@ -1,0 +1,288 @@
+#!/usr/bin/python3 -I
+"""One line of plan usage for Herdr's tab bar, e.g.
+   "Claude wk 23% · 5h 8%  │  Codex wk 1%  │  Grok 8%"
+
+- Claude: ~/.cache/herdrok/claude-usage.json, written by claude-statusline from what Claude
+  Code passes to its status line. Local only.
+- Codex: the newest rate_limits entry in ~/.codex/sessions/YYYY/MM/DD/*.jsonl. Local only.
+- Grok: Grok's CLI does not expose plan usage to scripts, so this asks Grok's own billing
+  server with the login Grok saved (~/.grok/auth.json), at most every 5 minutes. The token is
+  handed to curl on stdin (never on the command line) and is not stored; only the percentage
+  is cached (~/.cache/herdrok/grok-usage.json, mode 600). Method taken from
+  speardragon/herdr-status-ui-bar (MIT), reviewed at commit 34b509d.
+
+A value whose reset time has passed shows 0%. A value older than 6 hours shows its age,
+e.g. "(2d)". Anything unknown is left out; nothing known prints an empty line (Herdr then
+hides the entry). Herdr runs this from config.toml [ui] tab_bar_right.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import tempfile
+import time
+from datetime import datetime
+from pathlib import Path
+
+HOME = Path.home()
+CACHE = HOME / ".cache/herdrok"
+STALE_SECS = 6 * 3600
+GROK_EVERY_SECS = 5 * 60
+GROK_URL = "https://cli-chat-proxy.grok.com/v1/billing?format=credits"
+CURL = os.environ.get("HERDR_USAGE_CURL") or "/usr/bin/curl"
+NOW = time.time()
+
+
+def num(value):
+    return None if isinstance(value, bool) or not isinstance(value, (int, float)) else float(value)
+
+
+def epoch(value):
+    """A reset time as epoch seconds: number (s or ms) or ISO string."""
+    n = num(value)
+    if n is not None:
+        return n / 1000 if n > 1e12 else n
+    if isinstance(value, str) and value:
+        try:
+            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return None
+    return None
+
+
+def pct(value, resets_at=None):
+    """'23%', '0%' once the window has reset, None if unknown."""
+    n = num(value)
+    if n is None:
+        return None
+    reset = epoch(resets_at)
+    if reset is not None and reset <= NOW:
+        n = 0.0
+    return f"{int(max(0.0, min(100.0, n)) + 0.5)}%"
+
+
+def age(saved_at):
+    """' (5h)' / ' (2d)' when older than STALE_SECS, else ''."""
+    n = num(saved_at)
+    if n is None:
+        return ""
+    secs = NOW - n
+    if secs <= STALE_SECS:
+        return ""
+    return f" ({int(secs // 86400)}d)" if secs >= 86400 else f" ({int(secs // 3600)}h)"
+
+
+def window_label(minutes):
+    m = num(minutes)
+    if m is None:
+        return None
+    if m == 300:
+        return "5h"
+    if m == 10080:
+        return "wk"
+    return f"{int(m // 1440)}d" if m >= 1440 else f"{int(m // 60)}h"
+
+
+def read_json(path):
+    try:
+        data = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def write_private(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f)
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
+# ---------- Claude ----------
+
+def claude():
+    data = read_json(CACHE / "claude-usage.json")
+    limits = data.get("rate_limits") if data else None
+    if not isinstance(limits, dict):
+        return None
+    parts = []
+    for key, label in (("seven_day", "wk"), ("five_hour", "5h")):
+        w = limits.get(key)
+        if isinstance(w, dict):
+            p = pct(w.get("used_percentage"), w.get("resets_at"))
+            if p:
+                parts.append(f"{label} {p}")
+    return f"Claude {' · '.join(parts)}{age(data.get('saved_at'))}" if parts else None
+
+
+# ---------- Codex ----------
+
+def codex_files():
+    """Session logs, newest day folders first, newest file first within a day."""
+    root = HOME / ".codex/sessions"
+    try:
+        days = sorted((d for y in root.iterdir() if y.is_dir()
+                       for m in y.iterdir() if m.is_dir()
+                       for d in m.iterdir() if d.is_dir()), reverse=True)
+    except OSError:
+        return
+    for day in days[:10]:
+        try:
+            files = sorted(day.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
+        except OSError:
+            continue
+        yield from files
+
+
+def last_rate_limits(path):
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 2_000_000))
+            lines = f.read().decode("utf-8", "ignore").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        if '"rate_limits"' not in line:
+            continue
+        try:
+            found = find_key(json.loads(line), "rate_limits")
+        except ValueError:
+            continue
+        if isinstance(found, dict):
+            return found
+    return None
+
+
+def find_key(node, key):
+    if isinstance(node, dict):
+        if isinstance(node.get(key), dict):
+            return node[key]
+        for v in node.values():
+            r = find_key(v, key)
+            if r is not None:
+                return r
+    elif isinstance(node, list):
+        for v in node:
+            r = find_key(v, key)
+            if r is not None:
+                return r
+    return None
+
+
+def codex():
+    for i, path in enumerate(codex_files()):
+        if i >= 5:
+            return None
+        limits = last_rate_limits(path)
+        if not limits:
+            continue
+        windows = []
+        for key in ("primary", "secondary"):
+            w = limits.get(key)
+            if not isinstance(w, dict):
+                continue
+            label, p = window_label(w.get("window_minutes")), pct(w.get("used_percent"), w.get("resets_at"))
+            if label and p:
+                windows.append((0 if label == "wk" else 1, f"{label} {p}"))
+        if windows:
+            try:
+                mtime = path.stat().st_mtime
+            except OSError:
+                mtime = None
+            return f"Codex {' · '.join(t for _, t in sorted(windows))}{age(mtime)}"
+    return None
+
+
+# ---------- Grok ----------
+
+def grok_token():
+    data = read_json(HOME / ".grok/auth.json")
+    if not data:
+        return None
+    entry = next(iter(data.values()), None)
+    if not isinstance(entry, dict):
+        return None
+    token = entry.get("key")
+    expires = epoch(entry.get("expires_at"))
+    if not isinstance(token, str) or not token or (expires is not None and expires <= NOW):
+        return None
+    if any(c in token for c in '"\\\n\r'):
+        return None  # would break curl's config syntax; never pass it on
+    return token
+
+
+def grok_used(billing):
+    if not isinstance(billing, dict):
+        return None
+    for scope in (billing.get("config"), billing):
+        if not isinstance(scope, dict):
+            continue
+        n = num(scope.get("creditUsagePercent"))
+        if n is not None:
+            return n
+        used = num((scope.get("onDemandUsed") or {}).get("val")) if isinstance(scope.get("onDemandUsed"), dict) else None
+        cap = num((scope.get("onDemandCap") or {}).get("val")) if isinstance(scope.get("onDemandCap"), dict) else None
+        if used is not None and cap:
+            return used / cap * 100
+    return None
+
+
+def grok_fetch(token):
+    config = (f'url = "{GROK_URL}"\n'
+              f'header = "Authorization: Bearer {token}"\n'
+              'header = "x-xai-token-auth: xai-grok-cli"\n'
+              'header = "Accept: application/json"\n')
+    try:
+        proc = subprocess.run([CURL, "-s", "--max-time", "3", "-K", "-"], input=config,
+                              capture_output=True, text=True, timeout=4)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode != 0:
+        return None
+    try:
+        return grok_used(json.loads(proc.stdout))
+    except ValueError:
+        return None
+
+
+def grok():
+    token = grok_token()
+    if not token:
+        return None
+    path = CACHE / "grok-usage.json"
+    cache = read_json(path) or {}
+    last_try = num(cache.get("attempted_at")) or 0
+    if NOW - last_try >= GROK_EVERY_SECS:
+        used = grok_fetch(token)
+        cache["attempted_at"] = NOW
+        if used is not None:
+            cache.update(used_percent=used, fetched_at=NOW)
+        write_private(path, cache)
+    p = pct(cache.get("used_percent"))
+    return f"Grok {p}{age(cache.get('fetched_at'))}" if p else None
+
+
+def main():
+    parts = []
+    for part in (claude, codex, grok):
+        try:
+            text = part()
+        except Exception:
+            text = None
+        if text:
+            parts.append(text)
+    print("  │  ".join(parts))
+
+
+if __name__ == "__main__":
+    main()

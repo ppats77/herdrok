@@ -1,0 +1,2 @@
+#!/bin/zsh
+print -r -- "claude $*" >> "$STUB_LOG"

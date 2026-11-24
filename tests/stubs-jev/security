@@ -1,0 +1,5 @@
+#!/bin/zsh
+# Stub macOS `security`: prints $STUB_KEYCHAIN_KEY for find-generic-password, else fails.
+print -r -- "security $*" >> $STUB_LOG
+[[ -n ${STUB_KEYCHAIN_KEY:-} ]] && { print -r -- $STUB_KEYCHAIN_KEY; exit 0; }
+exit 44

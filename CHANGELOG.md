@@ -1,0 +1,13 @@
+# Changelog
+
+Every release: a new `VERSION`, an entry here, and a tag `vX.Y.Z` on main.
+`herdrok update` shows the entries added since your version.
+
+## 1.0.0 (2026-11-23)
+- First public release.
+- `hs`: one command for Herdr sessions (open, new, close), each starting in its project folder; names the iTerm2 tab after the session, in capitals (Herdr's own window title is off).
+- Your own files (`sessions.txt`, `workflow.md`) live in `~/.config/herdrok`, optionally a private repo of your own; a fresh install starts with only the `default` session.
+- `install.sh`: links, login items for `yes` sessions, Herdr integrations for Claude, Codex and Grok, Vibe hooks, pinned plugins, ClaudeMeter.
+- `herdr-upgrade`: fix: a running server could look stopped at random, so a restart left the session down.
+- Plan usage for Claude, Codex and Grok in the tab bar; reviews you can watch; `herdr-jev` (trial).
+- `herdrok version` / `herdrok update [--check]`: versions and updates.

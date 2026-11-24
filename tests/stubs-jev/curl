@@ -1,0 +1,10 @@
+#!/bin/zsh
+# Stub curl for tests/test_jev.zsh: saves the config read on stdin and the request body it names,
+# then prints $STUB_JEV_BODY (or a confident "routine, not risky" answer). STUB_JEV_FAIL=1 fails.
+print -r -- "curl $*" >> $STUB_LOG
+cat > $STUB_STATE/curl-stdin
+body=$(sed -n 's/^data-binary = "@\(.*\)"$/\1/p' $STUB_STATE/curl-stdin)
+[[ -n $body && -f $body ]] && cp $body $STUB_STATE/jev-request.json
+[[ -n ${STUB_JEV_FAIL:-} ]] && exit 7
+default='{"model":"jev-1","answers":{"routine":{"type":"noul","noul":0.97},"risky":{"type":"noul","noul":0.02}}}'
+print -r -- "${STUB_JEV_BODY:-$default}"

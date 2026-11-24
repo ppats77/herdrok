@@ -1,0 +1,12 @@
+# Herdr plugins installed by install.sh. One per line:  <plugin id>  <owner/repo>  <full commit SHA>
+# Pinned to commits (tags can move). Each was reviewed before adding: manifest + build script.
+# Herdr plugins are NOT sandboxed: they run as you. Review the new commit before bumping a pin.
+# install.sh never passes --yes: Herdr shows its trust preview and you confirm in the terminal.
+
+# reviewr v0.52.2: review agent-written diffs beside the chat, send line comments to the agent.
+# Build: downloads its release binary, verifies the release checksum, links ~/.local/bin/herdr-reviewr.
+persiyanov.reviewr  persiyanov/herdr-reviewr  bb71050caa5d3a0b1a414527783eb7a772447f9f
+
+# herdr-file-viewer v1.18.0: read-only, git-aware file viewer in a split or tab. No event hooks.
+# Build: downloads its release binary (checksum-verified), falls back to cargo build if that fails.
+herdr-file-viewer  smarzban/herdr-file-viewer  4c2add6d952e81abc9ba4bbb9ff90107a626098c

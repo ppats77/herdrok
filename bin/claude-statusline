@@ -1,0 +1,97 @@
+#!/usr/bin/python3 -I
+"""Claude Code status line: model and plan usage, e.g. "Opus 5.5 · wk 23% · 5h 8%".
+
+Claude Code runs this after each update and passes JSON on stdin; its `rate_limits` field
+holds the claude.ai plan windows (five_hour, seven_day: used_percentage, resets_at). They are
+also saved to ~/.cache/herdrok/claude-usage.json, where herdr-usage (Herdr's tab bar) reads
+them. No network, no credentials: only what Claude Code hands over.
+Installed by herdrok's install.sh as the `statusLine` command in ~/.claude/settings.json.
+Never fails: bad input prints at most the model name.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import time
+from datetime import datetime
+from pathlib import Path
+
+WINDOWS = (("seven_day", "wk"), ("five_hour", "5h"))
+
+
+def reset_epoch(value):
+    """resets_at as epoch seconds: a number (seconds or milliseconds) or an ISO string."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return value / 1000 if value > 1e12 else float(value)
+    if isinstance(value, str) and value:
+        try:
+            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return None
+    return None
+
+
+def used(window, now):
+    """Used percent of a window, 0 once its reset time has passed, None if unknown."""
+    if not isinstance(window, dict):
+        return None
+    pct = window.get("used_percentage")
+    if isinstance(pct, bool) or not isinstance(pct, (int, float)):
+        return None
+    reset = reset_epoch(window.get("resets_at"))
+    if reset is not None and reset <= now:
+        return 0.0
+    return max(0.0, min(100.0, float(pct)))
+
+
+def fmt(pct):
+    return f"{int(pct + 0.5)}%"
+
+
+def save(rate_limits, now):
+    path = Path.home() / ".cache/herdrok/claude-usage.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".claude-usage.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump({"saved_at": now, "rate_limits": rate_limits}, f)
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
+def main():
+    try:
+        data = json.loads(sys.stdin.read() or "{}")
+    except (ValueError, OSError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    now = time.time()
+    model = data.get("model") if isinstance(data.get("model"), dict) else {}
+    parts = [model.get("display_name") or model.get("id") or ""]
+    rate_limits = data.get("rate_limits")
+    if isinstance(rate_limits, dict):
+        shown = [(label, used(rate_limits.get(key), now)) for key, label in WINDOWS]
+        shown = [(label, pct) for label, pct in shown if pct is not None]
+        parts += [f"{label} {fmt(pct)}" for label, pct in shown]
+        if shown:
+            try:
+                save(rate_limits, now)
+            except OSError:
+                pass
+    print(" · ".join(p for p in parts if p))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:  # a status line must never break Claude's screen
+        pass

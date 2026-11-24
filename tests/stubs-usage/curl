@@ -1,0 +1,8 @@
+#!/bin/zsh
+# test stub for herdr-usage's Grok fetch: records its arguments and the config it got on stdin,
+# then answers with $STUB_GROK_BODY (or fails when STUB_GROK_FAIL is set).
+print -r -- "curl $*" >> $STUB_LOG
+cat > $STUB_STATE/curl-stdin
+[[ -n ${STUB_GROK_FAIL:-} ]] && exit 28
+default='{"config":{"creditUsagePercent":8.2}}'
+print -r -- "${STUB_GROK_BODY:-$default}"

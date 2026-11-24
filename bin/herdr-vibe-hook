@@ -1,0 +1,78 @@
+#!/usr/bin/python3 -I
+"""herdr-vibe-hook: tell Herdr what Mistral Vibe is doing.
+
+Herdr 0.9.5 has no built-in Vibe support (its agent list is compiled in), so Vibe's own hooks
+report state instead: install.sh adds this script to ~/.vibe/hooks.toml for the events below.
+Vibe pipes one JSON payload on stdin per event (see Vibe's built-in skill, "Hooks").
+
+  session_start                         -> idle, plus session id and `vibe --resume <id>`
+  pre_agent (user sent a message)       -> working
+  notification approval_requested/
+               question_asked           -> blocked (needs you)
+  notification turn_completed/failed,
+  post_agent                            -> idle
+  session_end                           -> release (Herdr goes back to screen detection)
+
+Rules: never print to stdout and always exit 0, so Vibe treats every run as "pass through"
+and the hook can never block or change Vibe's work. Ignore subagents (parent_session_id set)
+so they don't overwrite the main agent. Do nothing outside a Herdr pane.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+SOURCE = "herdrok.vibe"
+AGENT = "vibe"
+
+
+def herdr(*args):
+    try:
+        subprocess.run(["herdr", *args], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=4, check=False)
+    except Exception:
+        pass
+
+
+def main():
+    pane = os.environ.get("HERDR_PANE_ID")
+    if os.environ.get("HERDR_ENV") != "1" or not pane:
+        return
+    try:
+        payload = json.loads(sys.stdin.read() or "{}")
+    except Exception:
+        return
+    if not isinstance(payload, dict) or payload.get("parent_session_id"):
+        return
+
+    event = payload.get("hook_event_name")
+    session = payload.get("session_id") or ""
+    seq = str(time.time_ns() // 1000)  # microseconds: later events get a higher seq
+    report = ["pane", "report-agent", "--source", SOURCE, "--agent", AGENT]
+
+    if event == "session_start":
+        extra = ["--agent-session-id", session] if session else []
+        resume = ["--", "vibe", "--resume", session] if session else []
+        herdr(*report, "--state", "idle", "--seq", seq, *extra, pane, *resume)
+    elif event == "pre_agent":
+        herdr(*report, "--state", "working", "--seq", seq, pane)
+    elif event == "notification":
+        kind = payload.get("notification_type")
+        if kind in ("approval_requested", "question_asked"):
+            message = str(payload.get("message") or "Vibe needs you")[:200]
+            herdr(*report, "--state", "blocked", "--seq", seq, "--message", message, pane)
+        elif kind in ("turn_completed", "turn_failed"):
+            herdr(*report, "--state", "idle", "--seq", seq, pane)
+    elif event == "post_agent":
+        herdr(*report, "--state", "idle", "--seq", seq, pane)
+    elif event == "session_end":
+        herdr("pane", "release-agent", "--source", SOURCE, "--agent", AGENT, "--seq", seq, pane)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        pass
+    sys.exit(0)

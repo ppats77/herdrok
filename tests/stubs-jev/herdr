@@ -1,0 +1,22 @@
+#!/bin/zsh
+# Stub herdr for tests/test_jev.zsh. State in $STUB_STATE:
+#   agents-<session>.json        what `agent list` prints (default: no agents)
+#   screen-<session>-<pane>      what `pane read` prints (":" in pane ids becomes "_");
+#   screen-<session>-<pane>.<n>  if present, the n-th read of that pane prints this instead
+#   clear-on-y                   if present, `send-keys <pane> y` replaces the screen with a prompt
+sess=${HERDR_SESSION:-default}
+print -r -- "herdr[$sess] $*" >> $STUB_LOG
+case "$1 $2" in
+  "agent list") cat $STUB_STATE/agents-$sess.json 2>/dev/null || print '{"result":{"agents":[]}}' ;;
+  "pane read")
+    p=${3//:/_}; f=$STUB_STATE/screen-$sess-$p; c=$STUB_STATE/reads-$sess-$p
+    n=$(( $(cat $c 2>/dev/null || print 0) + 1 )); print $n > $c
+    [[ -f $f.$n ]] && cat $f.$n || cat $f 2>/dev/null ;;
+  "pane send-keys")
+    p=${3//:/_}
+    [[ $4 == y && -f $STUB_STATE/clear-on-y ]] && print "• Running the command\n\n› " > $STUB_STATE/screen-$sess-$p
+    rm -f $STUB_STATE/screen-$sess-$p.* ;;
+  "notification show") ;;
+  "status server") [[ -f $STUB_STATE/running-$sess ]] && print "status: running" || print "status: not running" ;;
+esac
+exit 0

@@ -1,0 +1,8 @@
+#!/bin/zsh
+# test stub: records calls; every package counts as not installed.
+# Upgrade tests: `brew upgrade herdr` sets the installed version to $STUB_BREW_NEW if given.
+print -r -- "brew $*" >> "$STUB_LOG"
+# casks named in $STUB_CASKS count as installed
+if [[ $1 == list ]]; then [[ $2 == --cask && " ${STUB_CASKS:-} " == *" ${@[-1]} "* ]] && exit 0; exit 1; fi
+if [[ -n ${STUB_UPGRADE:-} && $1 == upgrade && -n ${STUB_BREW_NEW:-} ]]; then print $STUB_BREW_NEW > $STUB_STATE/installed-version; fi
+exit 0
