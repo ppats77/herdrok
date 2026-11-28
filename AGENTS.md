@@ -43,6 +43,7 @@ Explain what you found and what you will change, in plain words, before you chan
 | `bin/herdr-upgrade` | `~/.local/bin/herdr-upgrade` (symlink) | brew upgrade + restart the login-item sessions |
 | `bin/herdrok` | `~/.local/bin/herdrok` (symlink) | `herdrok version`, `herdrok update [--check]`: updates this clone from GitHub (section 5a) |
 | `VERSION`, `CHANGELOG.md` | not installed | the release number and what changed in each release (section 5a) |
+| `bin/herdr-move` | `~/.local/bin/herdr-move` (symlink) | reorder spaces in the sidebar through Herdr's socket API (section 6f) |
 | `bin/herdr-usage` | `~/.local/bin/herdr-usage` (symlink) | plan usage line for Herdr's tab bar (section 6d) |
 | `bin/herdr-jev` | `~/.local/bin/herdr-jev` (symlink) | trial: Jev answers routine Codex command approvals (section 6e) |
 | `bin/claude-statusline` | `~/.local/bin/claude-statusline` (symlink) + `statusLine` in `~/.claude/settings.json` | Claude's status line; saves Claude's plan usage (section 6d) |
@@ -56,7 +57,7 @@ Explain what you found and what you will change, in plain words, before you chan
 | `claude/skills/herdr-review/` | `~/.claude/skills/herdr-review` (symlink) | Claude starts a codex/grok reviewer in a pane beside it (section 6c) |
 | (generated) | `~/.claude/skills/herdr/SKILL.md` | written by install.sh from `herdr --skill` (section 6c) |
 | `install.sh` | run in place | idempotent installer |
-| `tests/` | not installed | `test_files.zsh`, `test_install.zsh`, `test_upgrade.zsh`, `test_vibe_hook.zsh`, `test_hs.zsh`, `test_usage.zsh`, `test_jev.zsh`, `test_update.zsh`, `stubs/`, `stubs-usage/`, `stubs-jev/`, `fixtures/` |
+| `tests/` | not installed | `test_files.zsh`, `test_install.zsh`, `test_upgrade.zsh`, `test_vibe_hook.zsh`, `test_hs.zsh`, `test_usage.zsh`, `test_jev.zsh`, `test_update.zsh`, `test_move.zsh`, `stubs/`, `stubs-usage/`, `stubs-jev/`, `fixtures/` |
 
 The owner's files, outside the repo (section 4):
 
@@ -481,6 +482,30 @@ owner.
 - Tests: `tests/test_jev.zsh` (stubs in `tests/stubs-jev/`, live screen in
   `tests/fixtures/codex-approval-live.txt`). `HERDR_JEV_CURL` / `HERDR_JEV_SECURITY` swap the tools.
 
+## 6f. Reordering spaces (`bin/herdr-move`)
+
+Herdr 0.9.5 (API protocol 22) can reorder the spaces (workspaces) in the sidebar, but only
+through its socket API. The CLI has no `workspace move` command, herdr.dev does not mention it,
+and `config.toml` has `move_tab_previous`/`move_tab_next` for tabs only. It was found with
+`strings` on the herdr binary and `herdr api schema --output file.json` (plain `herdr api schema`
+prints only a summary). Undocumented upstream: it may change between Herdr versions, so recheck
+after a Herdr upgrade. Whether dragging a space in the sidebar works is not verified.
+
+- `workspace.move {workspace_id, insert_index}`: `insert_index` 0 = top of the list. Replies with the new order. Tested.
+- `workspace.move_block {workspace_ids[], before_workspace_id | null}`: several spaces at once; `null` = to the end. Tested through `herdr-move --block`.
+- Events `workspace.moved` and `workspace.reordered`.
+- Transport: one JSON line per request on the session's Unix socket (default session
+  `$HOME/.config/herdr/herdr.sock`, a named one `$HOME/.config/herdr/sessions/<name>/herdr.sock`):
+  `{"id":"x","method":"workspace.move","params":{"workspace_id":"w3","insert_index":0}}`; the reply is
+  `{"id":"x","result":{"type":"workspace_list","workspaces":[...]}}` in the new order.
+
+`herdr-move` wraps both calls: `herdr-move` lists the spaces, `herdr-move <space> <index>` moves one,
+`herdr-move --block <space>... [--before <space>]` moves several; a space is an id or a label;
+`--session <name>` (first argument) or `$HERDR_SESSION` picks the session. Tests: `tests/test_move.zsh`
+(a fake socket server).
+
+Never reorder by editing `session.json` or by stopping the server: that kills every agent.
+
 ## 7. Diagnosing problems
 
 Start here, then go to the matching recipe:
@@ -496,13 +521,19 @@ for p in ~/Library/LaunchAgents/dev.herdr.*.plist(N); do
   print ${p:t:r}; launchctl print gui/$(id -u)/${p:t:r} | grep -E '^\s*(state|pid|last exit code) ='; done
 tail -50 ~/Library/Logs/herdr-*launchd.log
 tail -50 ~/.config/herdr/herdr-server.log ~/.config/herdr/sessions/*/herdr-server.log
-ls -l ~/.local/bin/{hs,herdr-session,herdr-upgrade,herdr-usage,herdr-jev,herdrok,claude-statusline,herdr-vibe-hook} ~/.config/herdr/config.toml   # should all be -> ~/code/herdrok/...
+ls -l ~/.local/bin/{hs,herdr-session,herdr-upgrade,herdr-usage,herdr-jev,herdrok,herdr-move,claude-statusline,herdr-vibe-hook} ~/.config/herdr/config.toml   # should all be -> ~/code/herdrok/...
 herdr integration status                            # claude, codex and grok should be "current"
 cd ~/code/herdrok && for t in tests/test_*.zsh; do zsh $t || break; done
 ```
 
 ### Recipes
 
+- **Inside a Herdr pane, the `herdr` CLI talks to that pane's own server, whatever `HERDR_SESSION`
+  says.** `export HERDR_SESSION=scratch; herdr server stop` from a pane stops the session you are
+  working in, with every agent in it. A script or test that starts, creates in or stops another
+  session must run outside Herdr, or pass the explicit `--session <name>` flag. Do not try
+  throwaway sessions from a pane; test against spaces you create and close yourself, with `--session`,
+  and never run `herdr server stop`.
 - **A session is not running.** `launchctl kickstart gui/$(id -u)/<label>`. If it exits
   again, read its launchd log. A missing WorkingDirectory folder is the usual cause: clone
   the project there, or rerun `install.sh`, which falls back to `$HOME`.
@@ -564,7 +595,7 @@ cd ~/code/herdrok && for t in tests/test_*.zsh; do zsh $t || break; done
    go in `~/.config/herdrok/`. No usernames, no absolute home paths, no `-Users-<name>-` folder
    names in tracked files. `tests/test_files.zsh` checks this, plus every word in
    `~/.config/herdrok/private-words.txt`. Tests use made-up sessions (`studio`, `hobby`).
-4. Run all eight tests after every change; add a test for any new behaviour of `install.sh`
+4. Run all nine tests after every change; add a test for any new behaviour of `install.sh`
    (stubs record calls in `$STUB_LOG`; `tests/stubs/launchctl` keeps "loaded" markers in
    `$STUB_STATE`).
 5. Never copy Herdr's hook scripts or state between Macs; reinstall them.

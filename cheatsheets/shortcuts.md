@@ -85,6 +85,14 @@ Inside lazygit, reviewr and the file viewer, `?` lists their own keys.
 
 Mouse: click a space or tab to switch, drag a border to resize.
 
+Reorder spaces (Herdr has no key for it; this uses its socket API and may change between versions):
+
+```
+herdr-move                          # list the spaces: index, id, label
+herdr-move api 0                    # move the space "api" (or its id, w3) to the top
+herdr-move --block docs api --before spike    # several at once, in front of "spike"
+```
+
 ## Claude Code
 
 ### Every day

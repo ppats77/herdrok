@@ -84,7 +84,7 @@ check "skills: old one backed up" test -n "$(ls $H/.claude/skills/herdr/ | grep 
 
 # ---------- usage display: scripts linked, Claude status line set only when there is none ----------
 newhome; runinstall
-for b in herdr-usage claude-statusline herdr-jev herdrok; do
+for b in herdr-usage claude-statusline herdr-jev herdrok herdr-move; do
   check "link ~/.local/bin/$b -> repo" test "${$(readlink $H/.local/bin/$b):A}" = "${H:A}/code/herdrok/bin/$b"
 done
 sl=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("statusLine",{}).get("command",""))' $H/.claude/settings.json 2>/dev/null)

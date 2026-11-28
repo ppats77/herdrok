@@ -52,7 +52,7 @@ link(){ # link <repo file> <target>
   ln -s "$src" "$dst"; print -- "  linked $dst"
 }
 say "linking files into place"
-for b in hs herdr-upgrade herdr-vibe-hook herdr-usage claude-statusline herdr-jev herdrok; do link bin/$b $HOME/.local/bin/$b; done
+for b in hs herdr-upgrade herdr-vibe-hook herdr-usage claude-statusline herdr-jev herdrok herdr-move; do link bin/$b $HOME/.local/bin/$b; done
 link bin/hs $HOME/.local/bin/herdr-session        # the same command under its full name
 # commands that left the repo (nb, hn, hf were replaced by hs): drop their dangling links
 for l in $HOME/.local/bin/*(N@); do

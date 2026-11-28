@@ -217,7 +217,7 @@ After a change to `install.sh`, the login item template or a `yes`/`no` in `sess
 for p in ~/Library/LaunchAgents/dev.herdr.*.plist(N); do
   launchctl bootout gui/$(id -u)/${p:t:r}; rm $p
 done
-rm ~/.local/bin/{hs,herdr-session,herdr-upgrade,herdr-usage,herdr-jev,herdrok,claude-statusline,herdr-vibe-hook}
+rm ~/.local/bin/{hs,herdr-session,herdr-upgrade,herdr-usage,herdr-jev,herdrok,herdr-move,claude-statusline,herdr-vibe-hook}
 rm ~/.config/herdr/config.toml ~/.claude/skills/herdr-review
 ls ~/.local/bin/*.bak-* ~/.config/herdr/*.bak-*   # restore any of these with mv
 ```
@@ -242,6 +242,7 @@ for t in tests/test_*.zsh; do zsh $t | tail -1; done
 | `test_usage` | Usage line and status line, fake Grok server |
 | `test_vibe_hook` | Vibe hook payloads → Herdr state |
 | `test_jev` | Deny list, Jev answers and failures, the key never on a command line |
+| `test_move` | Reordering spaces against a fake Herdr socket |
 | `test_update` | Versions and updates against a local git origin, refusing to overwrite local work |
 
 ## 🤝 For AI agents

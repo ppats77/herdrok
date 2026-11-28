@@ -1,0 +1,83 @@
+#!/usr/bin/python3 -I
+"""Reorder Herdr spaces (workspaces) in the sidebar, in the running session. Nothing restarts.
+
+  herdr-move [--session <name>] ...   (first, before the commands below; default: $HERDR_SESSION, else default)
+  herdr-move                      list the spaces in order (index, id, label)
+  herdr-move <space> <index>      move one space; index 0 = top of the list
+  herdr-move --block <space>... [--before <space>]
+                                  move several at once, in the order given, in front of <space>
+                                  (without --before: to the end of the list)
+
+<space> is an id (w3) or a label. The session is --session, else $HERDR_SESSION (set inside Herdr), else default.
+
+Herdr 0.9.5 (API protocol 22) has no CLI command and no documented key for this; the socket API
+has workspace.move and workspace.move_block. Undocumented upstream, so it may change between
+Herdr versions. Never edit session.json or stop the server to reorder: that kills every agent.
+"""
+import json, os, socket, sys
+
+def sock_path():
+    s = os.environ.get("HERDR_SESSION", "")
+    base = os.path.expanduser("~/.config/herdr")
+    return f"{base}/sessions/{s}/herdr.sock" if s and s != "default" else f"{base}/herdr.sock"
+
+def call(method, params):
+    c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    c.settimeout(8)
+    try:
+        c.connect(sock_path())
+        c.sendall((json.dumps({"id": "herdr-move", "method": method, "params": params}) + "\n").encode())
+        buf = b""
+        while b"\n" not in buf:
+            chunk = c.recv(65536)
+            if not chunk:
+                break
+            buf += chunk
+    except OSError as e:
+        sys.exit(f"herdr-move: cannot reach {sock_path()}: {e}")
+    finally:
+        c.close()
+    r = json.loads(buf.split(b"\n")[0] or b"{}")
+    if "error" in r:
+        sys.exit(f"herdr-move: Herdr says: {r['error']}")
+    return r.get("result", {})
+
+def spaces():
+    return [(w["workspace_id"], w.get("label", "")) for w in call("workspace.list", {})["workspaces"]]
+
+def resolve(name, known):
+    for i, l in known:
+        if name == i:
+            return i
+    hits = [i for i, l in known if l == name]
+    if len(hits) != 1:
+        sys.exit(f"herdr-move: {'no space' if not hits else 'several spaces'} called {name!r}; use the id (herdr-move lists them)")
+    return hits[0]
+
+def show():
+    for n, (i, l) in enumerate(spaces()):
+        print(n, i, l)
+
+args = sys.argv[1:]
+if args[:1] == ["--session"] and len(args) >= 2:
+    os.environ["HERDR_SESSION"] = args[1]
+    args = args[2:]
+if not args:
+    show()
+elif args[0] == "--block" and len(args) >= 2:
+    known = spaces()
+    before = None
+    if "--before" in args:
+        k = args.index("--before")
+        if k + 1 >= len(args):
+            sys.exit(__doc__)
+        before = resolve(args[k + 1], known)
+        args = args[:k] + args[k + 2:]
+    call("workspace.move_block", {"workspace_ids": [resolve(a, known) for a in args[1:]], "before_workspace_id": before})
+    show()
+elif len(args) == 2 and args[1].lstrip("-").isdigit():
+    call("workspace.move", {"workspace_id": resolve(args[0], spaces()), "insert_index": int(args[1])})
+    show()
+else:
+    print(__doc__)
+    sys.exit(2 if args[0] not in ("-h", "--help") else 0)
