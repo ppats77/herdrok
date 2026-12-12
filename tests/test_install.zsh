@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Runs install.sh against a fake $HOME with stub brew/herdr/launchctl/claude/codex.
+# Runs install.sh against a fake $HOME with stub brew/herdr/launchctl/claude/codex/grok/opencode.
 # Nothing on the real Mac is touched.
 set -u
 REPO=${0:A:h:h}
@@ -58,6 +58,8 @@ check "three bootstraps" test "$(grep -c '^launchctl bootstrap' $STUB_LOG)" -eq 
 check "claude integration installed" grep -q 'integration install claude' $STUB_LOG
 check "codex integration installed" grep -q 'integration install codex' $STUB_LOG
 check "grok integration installed" grep -q 'integration install grok' $STUB_LOG
+check "opencode integration installed" grep -q 'integration install opencode' $STUB_LOG
+check "opencode config folder made (herdr needs it before installing)" test -d $H/.config/opencode
 check "reports iTerm2 manual step" grep -q 'Esc+' $T/out
 check "says which version it installed" grep -qE "herdrok [0-9]+\.[0-9]+\.[0-9]+" $T/out
 
@@ -127,6 +129,7 @@ mv $H/.local/bin/hs.keep $H/.local/bin/hs
 : > $STUB_LOG; TEST_PATH="$NOAGENT:/usr/bin:/bin" runinstall
 check "claude in ~/.local/bin only: integration still installed" grep -q 'integration install claude' $STUB_LOG
 check "codex absent: its integration skipped" test -z "$(grep 'integration install codex' $STUB_LOG)"
+check "opencode absent: its integration skipped" test -z "$(grep 'integration install opencode' $STUB_LOG)"
 rm $H/.local/bin/claude
 
 # ---------- Review Focus 3: broken symlink gets backed up and relinked ----------

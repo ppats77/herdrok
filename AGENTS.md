@@ -54,7 +54,7 @@ Explain what you found and what you will change, in plain words, before you chan
 | `cheatsheets/shortcuts.md` | read in place | `hs keys`, popup `ctrl+b shift+i`; also `hs help` when there is no `workflow.md` |
 | `sessions.example.txt` | copied once to `~/.config/herdrok/sessions.txt` | the starting list: only `default ~ yes` (section 4) |
 | `plugins.txt` | read by install.sh | Herdr plugins, pinned to commits (section 6b) |
-| `claude/skills/herdr-review/` | `~/.claude/skills/herdr-review` (symlink) | Claude starts a codex/grok reviewer in a pane beside it (section 6c) |
+| `claude/skills/herdr-review/` | `~/.claude/skills/herdr-review` (symlink) | Claude starts a codex/grok/opencode reviewer in a pane beside it (section 6c) |
 | (generated) | `~/.claude/skills/herdr/SKILL.md` | written by install.sh from `herdr --skill` (section 6c) |
 | `install.sh` | run in place | idempotent installer |
 | `tests/` | not installed | `test_files.zsh`, `test_install.zsh`, `test_upgrade.zsh`, `test_vibe_hook.zsh`, `test_hs.zsh`, `test_usage.zsh`, `test_jev.zsh`, `test_update.zsh`, `test_move.zsh`, `stubs/`, `stubs-usage/`, `stubs-jev/`, `fixtures/` |
@@ -244,7 +244,7 @@ does not; then create `sessions.txt` from `sessions.example.txt` if it is missin
 files (back up anything else at the target to `<path>.bak-<YYYYmmdd-HHMMSS>`) → render the
 login item for each `yes` line to a temp file and compare with the installed one: identical
 and loaded → leave it running; otherwise bootout (if loaded), write, bootstrap (retries 5x) →
-`herdr integration install` for claude/codex/grok if that CLI exists and the integration isn't
+`herdr integration install` for claude/codex/grok/opencode if that CLI exists and the integration isn't
 `current` → Claude skills and status line (sections 6c, 6d) → plugins (6b) → Vibe hooks (6a)
 → check every `yes` session answers `status: running` (waits up to 10 s each), the config
 reloads with `"diagnostics":[]`, and `~/.local/bin` is on PATH → print manual steps.
@@ -315,7 +315,16 @@ removes custom keys if bindings get badly broken.
 | Claude Code | built-in screen detection + `herdr integration install claude` (session resume hook) | `install.sh` |
 | Codex | built-in + `herdr integration install codex` | `install.sh` |
 | Grok | built-in + `herdr integration install grok` | `install.sh` |
+| opencode | built-in + `herdr integration install opencode` (plugins in `~/.config/opencode`) | `install.sh` |
 | Mistral Vibe | **not built into Herdr 0.9.5**: Vibe's own hooks call `herdr pane report-agent` | `install.sh` (when `vibe` exists) |
+
+**opencode in detail.** Herdr 0.9.5 ships integration v13, which covers opencode 2 (its TUIs share
+one background server, so a TUI plugin reports for its own pane): `plugins/herdr-agent-state.js`,
+`herdr-tui-session.js`, `herdr-opencode/tui.js`, plus entries in `tui.jsonc` and `cli.json`, all in
+`~/.config/opencode`. herdr writes them; they are not in this repo. A running opencode (and its
+background server, `opencode service`) loads them only after a restart. Not part of the opencode
+support: a plan usage entry in the tab bar (opencode has no single plan) and `herdr-jev`.
+Reviews by opencode: section 6c. Remove with `herdr integration uninstall opencode`.
 
 **Vibe in detail.** Herdr's agent list is compiled in (`src/detect/mod.rs`), so a detection
 manifest for an unknown agent is ignored; upstream declined native Vibe support (herdr issue
@@ -391,13 +400,13 @@ Diagnose a plugin: `herdr plugin list --json`, `herdr plugin action list`, `herd
 
 ## 6c. Reviews by another agent in a pane (Claude skills)
 
-When a Claude wants a review from codex or grok, the reviewer runs in a Herdr pane beside it,
+When a Claude wants a review from codex, grok or opencode, the reviewer runs in a Herdr pane beside it,
 so the owner can watch it and talk to it.
 
 - `~/.claude/skills/herdr-review` → repo `claude/skills/herdr-review/SKILL.md`: the procedure.
   `herdr pane split --current --direction right --ratio 0.65 --cwd <worktree>` (the ratio is
   the share the ORIGINAL pane keeps, tested: 0.65 → main 78 cols, reviewer 42 of 120) →
-  `herdr agent start <name> --kind codex|grok --pane <p>` (codex gets `-- -p review` when
+  `herdr agent start <name> --kind codex|grok|opencode --pane <p>` (codex gets `-- -p review` when
   `~/.codex/review.config.toml` exists: a Codex profile with no permission questions, for
   example `approval_policy = "never"`; without it codex asks in the pane, shown as "needs
   you") →
@@ -414,6 +423,9 @@ so the owner can watch it and talk to it.
   neither touched the code. **A prompt sent right after `agent start` is lost** (both agents
   still draw their start screen; codex answers `done` at once, grok `agent_prompt_stalled`):
   the skill waits 5 s, checks for `working`, and resends once.
+- **opencode tested live** (2.5.1, a 35B self-hosted model): started, took the job, showed working
+  then done, wrote its findings file without a permission question and edited nothing. Its
+  findings on a small script were weak (false positives): quality follows the configured model.
 - Not a replacement for a project's own review gate.
 - Claude asks permission for each `herdr` command unless the owner allows them in Claude's
   settings; nothing is pre-allowed.
@@ -522,7 +534,7 @@ for p in ~/Library/LaunchAgents/dev.herdr.*.plist(N); do
 tail -50 ~/Library/Logs/herdr-*launchd.log
 tail -50 ~/.config/herdr/herdr-server.log ~/.config/herdr/sessions/*/herdr-server.log
 ls -l ~/.local/bin/{hs,herdr-session,herdr-upgrade,herdr-usage,herdr-jev,herdrok,herdr-move,claude-statusline,herdr-vibe-hook} ~/.config/herdr/config.toml   # should all be -> ~/code/herdrok/...
-herdr integration status                            # claude, codex and grok should be "current"
+herdr integration status                            # claude, codex, grok and opencode should be "current"
 cd ~/code/herdrok && for t in tests/test_*.zsh; do zsh $t || break; done
 ```
 

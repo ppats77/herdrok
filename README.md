@@ -3,7 +3,7 @@
 # 🐑 herdrok
 
 **A ready-made [Herdr](https://herdr.dev) setup for macOS.**
-**Herd Claude, Codex, Grok and Vibe from one terminal, one session per project.**
+**Herd Claude, Codex, Grok, opencode and Vibe from one terminal, one session per project.**
 
 [![macOS](https://img.shields.io/badge/macOS-Apple%20silicon-000000?logo=apple&logoColor=white)](#-quick-start)
 [![Herdr](https://img.shields.io/badge/Herdr-0.9%2B-8839ef)](https://herdr.dev)
@@ -60,7 +60,7 @@ Then, once per Mac:
 - Links the repo's commands and Herdr config into place (`~/.local/bin`, `~/.config/herdr`). Anything it replaces is backed up as `*.bak-<date-time>`.
 - Creates your own config folder, `~/.config/herdrok`, if it is missing (see [below](#-your-own-files-stay-yours)).
 - Creates and starts a login item for each session marked `yes`. Rerunning restarts only the login items that changed.
-- Installs Herdr's Claude, Codex and Grok integrations, Claude's herdr skills and a Claude status line (it never replaces a status line you already have).
+- Installs Herdr's Claude, Codex, Grok and opencode integrations (for the ones you have), Claude's herdr skills and a Claude status line (it never replaces a status line you already have).
 - Adds Herdr status hooks to Mistral Vibe, keeping any hooks of your own.
 - Installs the plugins only in a real terminal, where Herdr shows its trust preview and you confirm. It never passes `--yes`.
 - Checks that every login session runs and that the config loads with no warnings.
@@ -146,7 +146,7 @@ A value whose reset time has passed shows 0%, and stale values show their age.
 <details>
 <summary><b>👀 Reviews you can watch</b></summary>
 
-Say *"have codex review this in herdr"* (or grok, or both) to a Claude running in Herdr. The `herdr-review` skill opens a narrower pane beside it and starts the reviewer there, shown as `↳ codex review`. Claude waits for the reviewer and checks its findings, and you can watch and talk to the reviewer the whole time. If `~/.codex/review.config.toml` exists, codex starts with that profile (`-p review`). Make it a profile with no permission questions, so the review runs on its own.
+Say *"have codex review this in herdr"* (or grok, opencode, or several) to a Claude running in Herdr. The `herdr-review` skill opens a narrower pane beside it and starts the reviewer there, shown as `↳ codex review`. Claude waits for the reviewer and checks its findings, and you can watch and talk to the reviewer the whole time. opencode reviews with whatever model you configured in it. If `~/.codex/review.config.toml` exists, codex starts with that profile (`-p review`). Make it a profile with no permission questions, so the review runs on its own.
 </details>
 
 <details>

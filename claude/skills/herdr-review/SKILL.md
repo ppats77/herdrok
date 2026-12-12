@@ -1,11 +1,11 @@
 ---
 name: herdr-review
-description: "Get a code review from another agent (codex, grok) running in a Herdr pane next to you, so the owner can watch it work. Use when the user asks for a review by codex or grok \"in herdr\", \"in a pane\", \"where I can see it\", or says /herdr-review. Requires HERDR_ENV=1."
+description: "Get a code review from another agent (codex, grok, opencode) running in a Herdr pane next to you, so the owner can watch it work. Use when the user asks for a review by codex, grok or opencode \"in herdr\", \"in a pane\", \"where I can see it\", or says /herdr-review. Requires HERDR_ENV=1."
 ---
 
 # Review by another agent, in a Herdr pane
 
-You open a narrower pane beside your own, start a reviewer agent there (codex or grok), label
+You open a narrower pane beside your own, start a reviewer agent there (codex, grok or opencode), label
 it as your helper (`↳ codex review` in Herdr's sidebar), give it the review job, wait for it,
 then read and check its findings. The owner can watch the reviewer work and talk to it
 directly in that pane.
@@ -20,7 +20,7 @@ Not inside Herdr: say so and stop (do not control Herdr from outside).
 Decide, and say in one line before starting:
 - **What** is reviewed: a branch against `origin/main`, uncommitted changes, or a PR.
 - **Where**: the folder that has it checked out (a worktree). The reviewer starts there.
-- **Who**: `codex`, `grok`, or both (default: codex). Run both in parallel when asked.
+- **Who**: `codex`, `grok`, `opencode`, or several (default: codex). Run them in parallel when asked.
 
 Project rules come first. If the project has its own review gate (for example a review room
 every PR must pass before merge), this review does not replace it.
@@ -46,8 +46,12 @@ fi
 ```
 grok: `herdr agent start "$NAME" --kind grok --pane "$P" --timeout 60000`
 
+opencode: `herdr agent start "$NAME" --kind opencode --pane "$P" --timeout 60000`. It reviews with
+whatever model the owner configured in opencode; a small or local model is slower and reports
+more false findings, so check its list with extra care.
+
 Then label it as your helper, so the sidebar shows it under a `↳` name instead of a plain
-`codex` (use `grok review` for grok):
+`codex` (use `grok review` for grok, `opencode review` for opencode):
 ```bash
 herdr pane report-metadata "$P" --source herdrok.review --display-agent "↳ codex review"
 ```

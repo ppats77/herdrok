@@ -3,6 +3,10 @@
 Every release: a new `VERSION`, an entry here, and a tag `vX.Y.Z` on main.
 `herdrok update` shows the entries added since your version.
 
+## 1.2.0 (2026-12-12)
+- opencode: `install.sh` installs Herdr's opencode integration when opencode is installed, so the sidebar shows whether it is working, blocked or done.
+- `herdr-review`: opencode can be the reviewer ("have opencode review this in herdr").
+
 ## 1.1.0 (2026-11-28)
 - `herdr-move`: reorder the spaces in Herdr's sidebar (Herdr has no command or key for it; this uses its socket API). Documented in AGENTS.md and the cheat sheet.
 - AGENTS.md: the `herdr` CLI inside a pane always targets that pane's own server, so never test with a throwaway session from a pane.

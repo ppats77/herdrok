@@ -106,15 +106,17 @@ done
 
 # --- 6. agent integrations (installed by herdr itself, never copied) -----------------
 istatus=$(herdr integration status 2>/dev/null || true)
-for agent in claude codex grok; do
+for agent in claude codex grok opencode; do
   # Claude's installer puts claude in ~/.local/bin, which may not be on PATH yet on a fresh Mac
   command -v $agent >/dev/null || [[ -x $HOME/.local/bin/$agent ]] || { print -- "  $agent not installed, skipping its herdr integration"; continue; }
   if [[ "$istatus" == *"$agent: current"* ]]; then print -- "  $agent integration current"; continue; fi
+  # herdr refuses opencode until its config folder exists (a fresh opencode may not have made it yet)
+  [[ $agent == opencode ]] && mkdir -p ${XDG_CONFIG_HOME:-$HOME/.config}/opencode
   say "herdr integration install $agent"; herdr integration install $agent || warn "herdr integration install $agent failed"
 done
 
 # --- 6a. Claude skills ---------------------------------------------------------------
-# herdr-review (repo): Claude opens a pane beside itself and has codex or grok review there.
+# herdr-review (repo): Claude opens a pane beside itself and has codex, grok or opencode review there.
 # herdr: Herdr's own guide to its CLI for agents, written from the installed herdr, so it
 # matches that version (rerun install.sh after a herdr upgrade to refresh it).
 if command -v claude >/dev/null || [[ -x $HOME/.local/bin/claude ]]; then
