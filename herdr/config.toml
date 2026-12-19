@@ -298,12 +298,15 @@ agent_panel_sort = "spaces"
 # rows = [["state_icon", "machine", "workspace", "tab"], ["agent"]]
 # Optional canonical agent IDs replace the default rows for matching agents.
 # claude = [["state_icon", "machine", "workspace", "tab"], ["terminal_title_stripped"], ["agent"]]
-# herdrok: codex and grok get one line: the space name, then the agent dimmed. A Codex that runs
-# a space on its own reads "My space codex"; a reviewer started by the herdr-review skill reads
-# "My space ↳ codex review" under its Claude (agent_panel_sort = "spaces").
+# herdrok: one line per agent, helpers grouped under their Claude (agent_panel_sort = "spaces").
+# bin/herdr-sidebar (login item dev.herdrok.sidebar) labels every non-Claude agent in a space
+# that has a Claude "  ↳ <name>" (reviewers, codex-745 workers), and gives an agent that runs a
+# space alone the space's name as $space ("ØRG Intranet · codex"). Helper names in dark yellow.
 [ui.sidebar.agents.rows_by_agent]
-codex = [["state_icon", "workspace", { token = "agent", dim = true }]]
-grok = [["state_icon", "workspace", { token = "agent", dim = true }]]
+claude = [["state_icon", "machine", "workspace", "tab"]]
+codex = [["state_icon", "$space", { token = "agent", fg = "#b58900" }]]
+grok = [["state_icon", "$space", { token = "agent", fg = "#b58900" }]]
+opencode = [["state_icon", "$space", { token = "agent", fg = "#b58900" }]]
 
 # Expanded space rows. Built-ins are state_icon, state_text, workspace, branch, and git_status.
 # Custom values reported through workspace metadata use a $name token, for example $jj_status.

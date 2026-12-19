@@ -52,7 +52,7 @@ link(){ # link <repo file> <target>
   ln -s "$src" "$dst"; print -- "  linked $dst"
 }
 say "linking files into place"
-for b in hs herdr-upgrade herdr-vibe-hook herdr-usage claude-statusline herdr-jev herdrok herdr-move; do link bin/$b $HOME/.local/bin/$b; done
+for b in hs herdr-upgrade herdr-vibe-hook herdr-usage claude-statusline herdr-jev herdrok herdr-move herdr-sidebar; do link bin/$b $HOME/.local/bin/$b; done
 link bin/hs $HOME/.local/bin/herdr-session        # the same command under its full name
 # commands that left the repo (nb, hn, hf were replaced by hs): drop their dangling links
 for l in $HOME/.local/bin/*(N@); do
@@ -71,6 +71,8 @@ while read -r sname sdir slogin _; do
   if [[ $sname == default ]]; then items+=("dev.herdr.server||$sdir|$HOME/Library/Logs/herdr-launchd.log")
   else items+=("dev.herdr.session.$sname|$sname|$sdir|$HOME/Library/Logs/herdr-$sname-launchd.log"); fi
 done < $conf/sessions.txt
+# herdr-sidebar: groups helper agents under their Claude in every session (not a herdr session itself)
+items+=("dev.herdrok.sidebar||$HOME|$HOME/Library/Logs/herdrok-sidebar.log")
 say "login items"
 for item in $items; do
   IFS='|' read -r label sess wd log <<< "$item"
@@ -81,7 +83,8 @@ for item in $items; do
   plist=$HOME/Library/LaunchAgents/$label.plist
   tmp=$(mktemp)
   # fill the template in zsh (no sed: paths may contain & | \), XML-escaping every value
-  content=$(<$repo/launchd/herdr-session.plist.in)
+  tpl=herdr-session; [[ $label == dev.herdrok.sidebar ]] && tpl=herdrok-sidebar
+  content=$(<$repo/launchd/$tpl.plist.in)
   content=${content//@LABEL@/$(xml $label)}
   content=${content//@HOME@/$(xml $HOME)}
   content=${content//@WORKDIR@/$(xml $wd)}

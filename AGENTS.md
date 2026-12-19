@@ -43,6 +43,7 @@ Explain what you found and what you will change, in plain words, before you chan
 | `bin/herdr-upgrade` | `~/.local/bin/herdr-upgrade` (symlink) | brew upgrade + restart the login-item sessions |
 | `bin/herdrok` | `~/.local/bin/herdrok` (symlink) | `herdrok version`, `herdrok update [--check]`: updates this clone from GitHub (section 5a) |
 | `VERSION`, `CHANGELOG.md` | not installed | the release number and what changed in each release (section 5a) |
+| `bin/herdr-sidebar` | `~/.local/bin/herdr-sidebar` (symlink) | groups helper agents under their Claude in the agents list; a lone agent shows its space (section 6) |
 | `bin/herdr-move` | `~/.local/bin/herdr-move` (symlink) | reorder spaces in the sidebar through Herdr's socket API (section 6f) |
 | `bin/herdr-usage` | `~/.local/bin/herdr-usage` (symlink) | plan usage line for Herdr's tab bar (section 6d) |
 | `bin/herdr-jev` | `~/.local/bin/herdr-jev` (symlink) | trial: Jev answers routine Codex command approvals (section 6e) |
@@ -51,13 +52,14 @@ Explain what you found and what you will change, in plain words, before you chan
 | `vibe/herdr-hooks.toml` | a marked block in `~/.vibe/hooks.toml` | the 5 Vibe hooks (section 6a) |
 | `herdr/config.toml` | `~/.config/herdr/config.toml` (symlink) | shared by all sessions |
 | `launchd/herdr-session.plist.in` | one generated file per login item in `~/Library/LaunchAgents/` | generated, NOT symlinks |
+| `launchd/herdrok-sidebar.plist.in` | `~/Library/LaunchAgents/dev.herdrok.sidebar.plist` (generated) | login item that keeps `herdr-sidebar` running (section 6) |
 | `cheatsheets/shortcuts.md` | read in place | `hs keys`, popup `ctrl+b shift+i`; also `hs help` when there is no `workflow.md` |
 | `sessions.example.txt` | copied once to `~/.config/herdrok/sessions.txt` | the starting list: only `default ~ yes` (section 4) |
 | `plugins.txt` | read by install.sh | Herdr plugins, pinned to commits (section 6b) |
 | `claude/skills/herdr-review/` | `~/.claude/skills/herdr-review` (symlink) | Claude starts a codex/grok/opencode reviewer in a pane beside it (section 6c) |
 | (generated) | `~/.claude/skills/herdr/SKILL.md` | written by install.sh from `herdr --skill` (section 6c) |
 | `install.sh` | run in place | idempotent installer |
-| `tests/` | not installed | `test_files.zsh`, `test_install.zsh`, `test_upgrade.zsh`, `test_vibe_hook.zsh`, `test_hs.zsh`, `test_usage.zsh`, `test_jev.zsh`, `test_update.zsh`, `test_move.zsh`, `stubs/`, `stubs-usage/`, `stubs-jev/`, `fixtures/` |
+| `tests/` | not installed | `test_files.zsh`, `test_install.zsh`, `test_upgrade.zsh`, `test_vibe_hook.zsh`, `test_hs.zsh`, `test_usage.zsh`, `test_jev.zsh`, `test_update.zsh`, `test_move.zsh`, `test_sidebar.zsh`, `stubs/`, `stubs-usage/`, `stubs-jev/`, `fixtures/` |
 
 The owner's files, outside the repo (section 4):
 
@@ -288,7 +290,18 @@ It is Herdr's full default config (from `herdr --default-config`) with these cha
 - `[ui] agent_panel_sort = "spaces"`: agents grouped under their space, so reviewers labelled
   `↳ codex review` sit under the Claude they work for (section 6c). The alternative is
   `"priority"` (blocked, done, working first); the space list's dots still show what needs you
-- `[ui.sidebar.agents.rows_by_agent]` codex and grok: one row `state_icon` + `workspace` + dimmed `agent` (the space name is needed when Codex runs a space on its own; before 1.2.1 the row showed only a bare "codex")
+- `[ui.sidebar.agents.rows_by_agent]`: claude = one line (`state_icon machine workspace tab`, no
+  second line with the agent's name); codex, grok and opencode = `state_icon` + `$space` + `agent`
+  in dark yellow (`#b58900`). Herdr's rows can't tell a reviewer from a Codex running a space on
+  its own, so `bin/herdr-sidebar` (login item `dev.herdrok.sidebar`, log
+  `~/Library/Logs/herdrok-sidebar.log`) does it: every 3 s, over each running session's socket,
+  every non-Claude agent in a space with a Claude gets the label `⠀⠀↳ <name>` (the review skill's
+  name, else its agent name such as `codex-745`, else its kind; the indent is two blank Braille
+  cells because Herdr strips ordinary spaces from labels), and an agent alone in a space gets the
+  pane token `$space` = the space's name. Source `herdrok.sidebar`; the last report wins, so it
+  overrides the skill's unindented label. Claude panes are never touched. Debug:
+  `herdr-sidebar --once` (prints what it changed), `herdr pane get <pane>`. Tests:
+  `tests/test_sidebar.zsh` (fake sockets)
 - `prefix+y` popup: `cd "${HERDR_ACTIVE_PANE_CWD:-.}" && exec lazygit` (90% × 85%). Herdr sets
   `HERDR_ACTIVE_PANE_CWD` for custom commands; lazygit comes from Homebrew via `install.sh`
 - Two `[[keys.command]]` popups at the end: `prefix+i` → `hs help`,
@@ -589,7 +602,7 @@ cd ~/code/herdrok && for t in tests/test_*.zsh; do zsh $t || break; done
 - **Something got replaced and the owner wants the old file back.** The installer never
   deletes: look for `<path>.bak-<date-time>` next to it.
 - **Login items are in a weird state.** Reset them:
-  `for p in ~/Library/LaunchAgents/dev.herdr.*.plist(N); do launchctl bootout gui/$(id -u)/${p:t:r}; rm -f $p; done; ~/code/herdrok/install.sh`
+  `for p in ~/Library/LaunchAgents/dev.herdr{,ok}.*.plist(N); do launchctl bootout gui/$(id -u)/${p:t:r}; rm -f $p; done; ~/code/herdrok/install.sh`
   (this ends everything running in Herdr, so check section 8 first).
 
 ## 8. Rules for changing things
@@ -605,7 +618,7 @@ cd ~/code/herdrok && for t in tests/test_*.zsh; do zsh $t || break; done
    go in `~/.config/herdrok/`. No usernames, no absolute home paths, no `-Users-<name>-` folder
    names in tracked files. `tests/test_files.zsh` checks this, plus every word in
    `~/.config/herdrok/private-words.txt`. Tests use made-up sessions (`studio`, `hobby`).
-4. Run all nine tests after every change; add a test for any new behaviour of `install.sh`
+4. Run all ten tests after every change; add a test for any new behaviour of `install.sh`
    (stubs record calls in `$STUB_LOG`; `tests/stubs/launchctl` keeps "loaded" markers in
    `$STUB_STATE`).
 5. Never copy Herdr's hook scripts or state between Macs; reinstall them.

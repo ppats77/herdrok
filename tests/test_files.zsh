@@ -68,10 +68,11 @@ for a in $acts; do
   [[ -n $hit ]] && pass "key $a -> listed plugin" || fail "key $a -> listed plugin"
 done
 
-# 5b. a codex or grok that is a space's main agent shows its space name (not just "codex")
-for ag in codex grok; do
-  grep -qE "^$ag = \[\[\"state_icon\", \"workspace\", \{ token = \"agent\", dim = true \}\]\]\$" "$cfg" && pass "config: $ag agent row shows the space name" || fail "config: $ag agent row shows the space name"
+# 5b. agent rows: one line; helpers' names in dark yellow after $space (set by herdr-sidebar)
+for ag in codex grok opencode; do
+  grep -qF "$ag = [[\"state_icon\", \"\$space\", { token = \"agent\", fg = \"#b58900\" }]]" "$cfg" && pass "config: $ag row = \$space + yellow agent" || fail "config: $ag row = \$space + yellow agent"
 done
+grep -qF 'claude = [["state_icon", "machine", "workspace", "tab"]]' "$cfg" && pass "config: claude row is one line (no gray name line)" || fail "config: claude row is one line"
 
 # 6. sidebar puts agents that need you first
 grep -q '^agent_panel_sort = "spaces"$' "$cfg" && pass 'config: agent_panel_sort = "spaces" (reviewers under their Claude)' || fail 'config: agent_panel_sort = "spaces"'

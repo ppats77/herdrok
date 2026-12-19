@@ -54,7 +54,13 @@ check "brew installs glow" grep -qE '^brew install .*glow' $STUB_LOG
 check "brew installs lazygit" grep -qE '^brew install .*lazygit' $STUB_LOG
 check "brew installs fzf" grep -qE '^brew install .*fzf' $STUB_LOG
 check "brew installs the ClaudeMeter menu bar app" grep -qx 'brew install --cask eddmann/tap/claudemeter' $STUB_LOG
-check "three bootstraps" test "$(grep -c '^launchctl bootstrap' $STUB_LOG)" -eq 3
+check "four bootstraps (three sessions + the sidebar helper)" test "$(grep -c '^launchctl bootstrap' $STUB_LOG)" -eq 4
+sb=$H/Library/LaunchAgents/dev.herdrok.sidebar.plist
+check "sidebar login item exists and lints" plutil -lint -s $sb
+check "sidebar login item runs ~/.local/bin/herdr-sidebar" grep -q "<string>$H/.local/bin/herdr-sidebar</string>" $sb
+check "sidebar login item keeps running" grep -q '<key>KeepAlive</key><true/>' $sb
+check "sidebar login item has no placeholders" test -z "$(grep -o '@[A-Z_]*@' $sb)"
+check "link ~/.local/bin/herdr-sidebar -> repo" test "${$(readlink $H/.local/bin/herdr-sidebar):A}" = "${H:A}/code/herdrok/bin/herdr-sidebar"
 check "claude integration installed" grep -q 'integration install claude' $STUB_LOG
 check "codex integration installed" grep -q 'integration install codex' $STUB_LOG
 check "grok integration installed" grep -q 'integration install grok' $STUB_LOG
@@ -211,7 +217,7 @@ check "sessions.txt yes: login item made" test -f $H/Library/LaunchAgents/dev.he
 check "sessions.txt yes: starts in its folder" grep -q "<string>$H/Projects/LoRa</string>" $H/Library/LaunchAgents/dev.herdr.session.lora.plist
 check "sessions.txt yes: runs --session lora" grep -q '<string>lora</string>' $H/Library/LaunchAgents/dev.herdr.session.lora.plist
 check "sessions.txt no: no login item" test ! -e $H/Library/LaunchAgents/dev.herdr.session.scratch.plist
-check "sessions.txt: four login items loaded" test "$(grep -c '^launchctl bootstrap' $STUB_LOG)" -eq 4
+check "sessions.txt: four login items loaded (+ sidebar helper)" test "$(grep -c '^launchctl bootstrap' $STUB_LOG)" -eq 5
 
 # ---------- Review Focus 2: missing project folder ----------
 newhome; rm -rf $H/Projects/HobbyNet
@@ -228,7 +234,7 @@ check "checks follow sessions.txt: studio checked" grep -q 'studio session runni
 newhome; rm -rf $H/code/herdrok-private; runinstall; rc=$?
 check "fresh install: exits 0 (got $rc)" test $rc -eq 0
 check "fresh install: sessions.txt made from the example" cmp -s $H/.config/herdrok/sessions.txt $H/code/herdrok/sessions.example.txt
-check "fresh install: only the default login item" test "$(grep -c '^launchctl bootstrap' $STUB_LOG)" -eq 1
+check "fresh install: only the default login item (+ sidebar helper)" test "$(grep -c '^launchctl bootstrap' $STUB_LOG)" -eq 2
 check "fresh install: checks only default" test -z "$(grep -E 'studio|hobby' $T/out)"
 print "mine ~ no" >> $H/.config/herdrok/sessions.txt; runinstall
 check "own sessions.txt never overwritten" grep -q '^mine ~ no$' $H/.config/herdrok/sessions.txt

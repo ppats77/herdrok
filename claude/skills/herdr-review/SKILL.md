@@ -50,7 +50,8 @@ opencode: `herdr agent start "$NAME" --kind opencode --pane "$P" --timeout 60000
 whatever model the owner configured in opencode; a small or local model is slower and reports
 more false findings, so check its list with extra care.
 
-Then label it as your helper, so the sidebar shows it under a `↳` name instead of a plain
+Then label it as your helper (herdrok's `herdr-sidebar` indents the label within a few seconds),
+so the sidebar shows it under a `↳` name instead of a plain
 `codex` (use `grok review` for grok, `opencode review` for opencode):
 ```bash
 herdr pane report-metadata "$P" --source herdrok.review --display-agent "↳ codex review"
