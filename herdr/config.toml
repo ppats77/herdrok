@@ -298,12 +298,12 @@ agent_panel_sort = "spaces"
 # rows = [["state_icon", "machine", "workspace", "tab"], ["agent"]]
 # Optional canonical agent IDs replace the default rows for matching agents.
 # claude = [["state_icon", "machine", "workspace", "tab"], ["terminal_title_stripped"], ["agent"]]
-# herdrok: codex and grok work as reviewers beside a Claude (labelled "↳ codex review" by the
-# herdr-review skill). One dimmed line, no space name, so with agent_panel_sort = "spaces" they
-# read as sub-items of the Claude above them.
+# herdrok: codex and grok get one line: the space name, then the agent dimmed. A Codex that runs
+# a space on its own reads "My space codex"; a reviewer started by the herdr-review skill reads
+# "My space ↳ codex review" under its Claude (agent_panel_sort = "spaces").
 [ui.sidebar.agents.rows_by_agent]
-codex = [["state_icon", { token = "agent", dim = true }]]
-grok = [["state_icon", { token = "agent", dim = true }]]
+codex = [["state_icon", "workspace", { token = "agent", dim = true }]]
+grok = [["state_icon", "workspace", { token = "agent", dim = true }]]
 
 # Expanded space rows. Built-ins are state_icon, state_text, workspace, branch, and git_status.
 # Custom values reported through workspace metadata use a $name token, for example $jj_status.

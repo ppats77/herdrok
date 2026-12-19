@@ -288,9 +288,7 @@ It is Herdr's full default config (from `herdr --default-config`) with these cha
 - `[ui] agent_panel_sort = "spaces"`: agents grouped under their space, so reviewers labelled
   `↳ codex review` sit under the Claude they work for (section 6c). The alternative is
   `"priority"` (blocked, done, working first); the space list's dots still show what needs you
-- `[ui.sidebar.agents.rows_by_agent]` codex and grok: one dimmed row `state_icon` + `agent`
-  (no space name), so reviewers read as sub-items of the Claude above them. A codex or grok
-  used as a main agent looks the same; remove these two lines if that becomes confusing
+- `[ui.sidebar.agents.rows_by_agent]` codex and grok: one row `state_icon` + `workspace` + dimmed `agent` (the space name is needed when Codex runs a space on its own; before 1.2.1 the row showed only a bare "codex")
 - `prefix+y` popup: `cd "${HERDR_ACTIVE_PANE_CWD:-.}" && exec lazygit` (90% × 85%). Herdr sets
   `HERDR_ACTIVE_PANE_CWD` for custom commands; lazygit comes from Homebrew via `install.sh`
 - Two `[[keys.command]]` popups at the end: `prefix+i` → `hs help`,

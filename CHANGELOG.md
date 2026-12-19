@@ -3,6 +3,9 @@
 Every release: a new `VERSION`, an entry here, and a tag `vX.Y.Z` on main.
 `herdrok update` shows the entries added since your version.
 
+## 1.2.1 (2026-12-19)
+- Sidebar: a Codex or Grok agent now shows its space name ("My space codex"), so a space run by Codex alone is no longer just "codex" in the agents list.
+
 ## 1.2.0 (2026-12-12)
 - opencode: `install.sh` installs Herdr's opencode integration when opencode is installed, so the sidebar shows whether it is working, blocked or done.
 - `herdr-review`: opencode can be the reviewer ("have opencode review this in herdr").

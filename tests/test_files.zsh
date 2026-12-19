@@ -68,6 +68,11 @@ for a in $acts; do
   [[ -n $hit ]] && pass "key $a -> listed plugin" || fail "key $a -> listed plugin"
 done
 
+# 5b. a codex or grok that is a space's main agent shows its space name (not just "codex")
+for ag in codex grok; do
+  grep -qE "^$ag = \[\[\"state_icon\", \"workspace\", \{ token = \"agent\", dim = true \}\]\]\$" "$cfg" && pass "config: $ag agent row shows the space name" || fail "config: $ag agent row shows the space name"
+done
+
 # 6. sidebar puts agents that need you first
 grep -q '^agent_panel_sort = "spaces"$' "$cfg" && pass 'config: agent_panel_sort = "spaces" (reviewers under their Claude)' || fail 'config: agent_panel_sort = "spaces"'
 
