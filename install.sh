@@ -2,6 +2,8 @@
 # herdrok installer: links this repo's Herdr setup into place for the current macOS user.
 # Safe to run again: anything already right is left alone; anything replaced is backed up.
 # Usage: ~/code/herdrok/install.sh
+# Started with another shell (sh install.sh, bash install.sh)? Start again in zsh.
+[ -n "${ZSH_VERSION:-}" ] || exec /bin/zsh "$0" "$@"
 set -euo pipefail
 
 repo=${0:A:h}
