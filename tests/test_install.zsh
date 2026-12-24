@@ -240,6 +240,14 @@ print "mine ~ no" >> $H/.config/herdrok/sessions.txt; runinstall
 check "own sessions.txt never overwritten" grep -q '^mine ~ no$' $H/.config/herdrok/sessions.txt
 check "repo has no sessions.txt" test ! -e $H/code/herdrok/sessions.txt
 
+# ---------- started with sh or bash instead of zsh: starts again in zsh ----------
+for shell in sh bash; do
+  newhome
+  (cd $H/code/herdrok && env -i HOME=$H PATH="$STUBS:/usr/bin:/bin" STUB_LOG=$STUB_LOG STUB_STATE=$STUB_STATE /bin/$shell install.sh) > $T/out 2>&1; rc=$?
+  check "$shell install.sh: exits 0 (got $rc)" test $rc -eq 0
+  check "$shell install.sh: hs linked" test -L $H/.local/bin/hs
+done
+
 # ---------- Review Focus 5: repo in the wrong place ----------
 newhome; mv $H/code/herdrok $H/elsewhere-herdrok
 INSTALL=$H/elsewhere-herdrok/install.sh runinstall; rc=$?
