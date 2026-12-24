@@ -298,12 +298,12 @@ agent_panel_sort = "spaces"
 # rows = [["state_icon", "machine", "workspace", "tab"], ["agent"]]
 # Optional canonical agent IDs replace the default rows for matching agents.
 # claude = [["state_icon", "machine", "workspace", "tab"], ["terminal_title_stripped"], ["agent"]]
-# herdrok: one line per agent, helpers grouped under their Claude (agent_panel_sort = "spaces").
-# bin/herdr-sidebar (login item dev.herdrok.sidebar) labels every non-Claude agent in a space
-# that has a Claude "  ↳ <name>" (reviewers, codex-745 workers), and gives an agent that runs a
-# space alone the space's name as $space ("ØRG Intranet · codex"). Helper names in dark yellow.
+# herdrok: one line per agent, sub-agents grouped under their space's main agent
+# (agent_panel_sort = "spaces"). bin/herdr-sidebar (login item dev.herdrok.sidebar) gives the first
+# agent in each space the space's name as $space ("ØRG Intranet · codex") and labels every later one
+# "  ↳ <name>" (a Claude through $sub, others through their agent label). Sub-agent names in dark yellow.
 [ui.sidebar.agents.rows_by_agent]
-claude = [["state_icon", "machine", "workspace", "tab"]]
+claude = [["state_icon", "machine", "$space", "tab", { token = "$sub", fg = "#b58900" }]]
 codex = [["state_icon", "$space", { token = "agent", fg = "#b58900" }]]
 grok = [["state_icon", "$space", { token = "agent", fg = "#b58900" }]]
 opencode = [["state_icon", "$space", { token = "agent", fg = "#b58900" }]]

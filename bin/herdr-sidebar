@@ -1,16 +1,16 @@
 #!/usr/bin/python3 -I
-"""Keeps Herdr's agents list readable: helpers sit under their Claude, a lone agent shows its space.
+"""Keeps Herdr's agents list readable: each space's main agent shows the space, the rest sit under it.
 
   herdr-sidebar            run forever, one pass every 3 s (the dev.herdrok.sidebar login item)
   herdr-sidebar --once     one pass over every running Herdr session, then exit
 
-In each space that has a Claude, every other agent (a reviewer, a codex-745 worker) is a helper:
-its label becomes "⠀⠀↳ <name>" (the name a reviewer was given, else its agent name, else its kind;
-the two leading characters are blank Braille cells, because Herdr strips ordinary spaces).
-In a space without a Claude, the agent gets the space's name as the pane token $space, which the
-agent rows in config.toml show in front of the agent ("ØRG Intranet · codex"). Claude panes are
-never touched. Reports only what changed, under the source "herdrok.sidebar", over each session's
-socket (never the herdr CLI: inside a pane that always talks to the pane's own server).
+Herdr lists a space's agents in pane order; the first one is the space's main agent and shows the
+space's name (pane token $space, "ØRG Intranet · codex"). Every later agent (a reviewer, a codex-745
+worker, a Claude opened beside a codex) is a sub-agent labelled "⠀⠀↳ <name>" (the name it was given,
+else its agent name, else its kind; the two leading characters are blank Braille cells, because
+Herdr strips ordinary spaces): a Claude gets it as the pane token $sub, since its row shows no
+agent label, any other agent as its display label. Reports only what changed, under the source
+"herdrok.sidebar", over each session's socket (never the herdr CLI: inside a pane that always talks to the pane's own server).
 """
 import glob, json, os, socket, sys, time
 
@@ -43,19 +43,27 @@ def call(path, method, params):
     return r.get("result", {})
 
 def wanted(panes, labels, names):
-    """{pane_id: (display or None to clear ours, space token or None)} for every non-Claude agent."""
-    claude_spaces = {p["workspace_id"] for p in panes if p.get("agent") == "claude"}
+    """{pane_id: (display, space, sub)} for every agent pane.
+
+    Herdr lists a space's agents in pane order. The first one is the space's main agent: it gets
+    the space's name as $space. Every later one is a sub-agent with the label "⠀⠀↳ <name>": a
+    Claude gets it as the token $sub (its row shows no agent label), any other agent as its display
+    label. display None = clear our label; a Claude's display label is never ours to set."""
+    seen = set()
     out = {}
     for p in panes:
-        kind = p.get("agent")
-        if not kind or kind == "claude":
+        kind, ws, pid = p.get("agent"), p["workspace_id"], p["pane_id"]
+        if not kind:
             continue
-        pid, ws = p["pane_id"], p["workspace_id"]
-        if ws in claude_spaces:
-            name = (p.get("display_agent") or "").lstrip(LEAD) or names.get(pid) or kind
-            out[pid] = (BLANK + ARROW + name, None)
+        if ws not in seen:
+            seen.add(ws)
+            out[pid] = (None, labels.get(ws) or None, None)
+            continue
+        if kind == "claude":
+            out[pid] = (None, None, BLANK + ARROW + (names.get(pid) or kind))
         else:
-            out[pid] = (None, labels.get(ws) or None)
+            name = (p.get("display_agent") or "").lstrip(LEAD) or names.get(pid) or kind
+            out[pid] = (BLANK + ARROW + name, None, None)
     return out
 
 def one_session(path):
@@ -64,16 +72,22 @@ def one_session(path):
     names = {a["pane_id"]: a["name"] for a in call(path, "agent.list", {}).get("agents", []) if a.get("name")}
     by_id = {p["pane_id"]: p for p in panes}
     changed = []
-    for pid, (display, space) in wanted(panes, labels, names).items():
+    for pid, (display, space, sub) in wanted(panes, labels, names).items():
         p = by_id[pid]
         params = {"pane_id": pid, "source": SOURCE}
-        cur_display, cur_space = p.get("display_agent"), (p.get("tokens") or {}).get("space")
-        if display is not None and cur_display != display:
-            params["display_agent"] = display
-        if display is None and (cur_display or "").startswith(BLANK):
-            params["clear_display_agent"] = True       # it was a helper, now it runs the space alone
-        if cur_space != space:
-            params["tokens"] = {"space": space}
+        tokens = p.get("tokens") or {}
+        cur_display = p.get("display_agent")
+        if p.get("agent") != "claude":
+            if display is not None and cur_display != display:
+                params["display_agent"] = display
+            if display is None and (cur_display or "").startswith(BLANK):
+                params["clear_display_agent"] = True       # it was a sub-agent, now it is the main one
+        want = {"space": space}
+        if p.get("agent") == "claude" or "sub" in tokens:
+            want["sub"] = sub
+        diff = {k: v for k, v in want.items() if tokens.get(k) != v}
+        if diff:
+            params["tokens"] = diff
         if len(params) > 2:
             call(path, "pane.report_metadata", params)
             changed.append(pid)

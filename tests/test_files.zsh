@@ -72,7 +72,7 @@ done
 for ag in codex grok opencode; do
   grep -qF "$ag = [[\"state_icon\", \"\$space\", { token = \"agent\", fg = \"#b58900\" }]]" "$cfg" && pass "config: $ag row = \$space + yellow agent" || fail "config: $ag row = \$space + yellow agent"
 done
-grep -qF 'claude = [["state_icon", "machine", "workspace", "tab"]]' "$cfg" && pass "config: claude row is one line (no gray name line)" || fail "config: claude row is one line"
+grep -qF 'claude = [["state_icon", "machine", "$space", "tab", { token = "$sub", fg = "#b58900" }]]' "$cfg" && pass "config: claude row = \$space, or a yellow \$sub as a sub-agent (one line)" || fail "config: claude row = \$space / yellow \$sub"
 
 # 6. sidebar puts agents that need you first
 grep -q '^agent_panel_sort = "spaces"$' "$cfg" && pass 'config: agent_panel_sort = "spaces" (reviewers under their Claude)' || fail 'config: agent_panel_sort = "spaces"'

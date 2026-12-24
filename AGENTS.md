@@ -43,7 +43,7 @@ Explain what you found and what you will change, in plain words, before you chan
 | `bin/herdr-upgrade` | `~/.local/bin/herdr-upgrade` (symlink) | brew upgrade + restart the login-item sessions |
 | `bin/herdrok` | `~/.local/bin/herdrok` (symlink) | `herdrok version`, `herdrok update [--check]`: updates this clone from GitHub (section 5a) |
 | `VERSION`, `CHANGELOG.md` | not installed | the release number and what changed in each release (section 5a) |
-| `bin/herdr-sidebar` | `~/.local/bin/herdr-sidebar` (symlink) | groups helper agents under their Claude in the agents list; a lone agent shows its space (section 6) |
+| `bin/herdr-sidebar` | `~/.local/bin/herdr-sidebar` (symlink) | agents list: each space's first agent shows the space, later agents sit under it as `↳ <name>` (section 6) |
 | `bin/herdr-move` | `~/.local/bin/herdr-move` (symlink) | reorder spaces in the sidebar through Herdr's socket API (section 6f) |
 | `bin/herdr-usage` | `~/.local/bin/herdr-usage` (symlink) | plan usage line for Herdr's tab bar (section 6d) |
 | `bin/herdr-jev` | `~/.local/bin/herdr-jev` (symlink) | trial: Jev answers routine Codex command approvals (section 6e) |
@@ -290,16 +290,20 @@ It is Herdr's full default config (from `herdr --default-config`) with these cha
 - `[ui] agent_panel_sort = "spaces"`: agents grouped under their space, so reviewers labelled
   `↳ codex review` sit under the Claude they work for (section 6c). The alternative is
   `"priority"` (blocked, done, working first); the space list's dots still show what needs you
-- `[ui.sidebar.agents.rows_by_agent]`: claude = one line (`state_icon machine workspace tab`, no
-  second line with the agent's name); codex, grok and opencode = `state_icon` + `$space` + `agent`
-  in dark yellow (`#b58900`). Herdr's rows can't tell a reviewer from a Codex running a space on
-  its own, so `bin/herdr-sidebar` (login item `dev.herdrok.sidebar`, log
-  `~/Library/Logs/herdrok-sidebar.log`) does it: every 3 s, over each running session's socket,
-  every non-Claude agent in a space with a Claude gets the label `⠀⠀↳ <name>` (the review skill's
-  name, else its agent name such as `codex-745`, else its kind; the indent is two blank Braille
-  cells because Herdr strips ordinary spaces from labels), and an agent alone in a space gets the
-  pane token `$space` = the space's name. Source `herdrok.sidebar`; the last report wins, so it
-  overrides the skill's unindented label. Claude panes are never touched. Debug:
+- `[ui.sidebar.agents.rows_by_agent]`: one line per agent. claude = `state_icon machine $space tab`
+  + `$sub` in dark yellow (`#b58900`); codex, grok and opencode = `state_icon` + `$space` + `agent`
+  in dark yellow. Herdr's rows can't tell a space's main agent from a helper, so
+  `bin/herdr-sidebar` (login item `dev.herdrok.sidebar`, log `~/Library/Logs/herdrok-sidebar.log`)
+  does it: every 3 s, over each running session's socket. Herdr lists a space's agents in pane
+  order; the first is the main agent and gets the pane token `$space` = the space's name (whatever
+  its kind: a space can be run by codex with Claude and grok as its sub-agents). Every later agent
+  is a sub-agent labelled `⠀⠀↳ <name>` (the review skill's name, else its agent name such as
+  `codex-745` or `tukomo-fable`, else its kind; the indent is two blank Braille cells because Herdr
+  strips ordinary spaces from labels): a Claude gets it as the pane token `$sub` (its row has no
+  agent label), any other agent as its display label. Source `herdrok.sidebar`; the last report
+  wins, so it overrides the skill's unindented label. It never sets a Claude's display label. If
+  the login item is not running, Claude rows show only their state icon (the space name comes
+  from `$space`): check `launchctl print gui/$(id -u)/dev.herdrok.sidebar`. Debug:
   `herdr-sidebar --once` (prints what it changed), `herdr pane get <pane>`. Tests:
   `tests/test_sidebar.zsh` (fake sockets)
 - `prefix+y` popup: `cd "${HERDR_ACTIVE_PANE_CWD:-.}" && exec lazygit` (90% × 85%). Herdr sets

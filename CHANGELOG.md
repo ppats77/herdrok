@@ -3,6 +3,9 @@
 Every release: a new `VERSION`, an entry here, and a tag `vX.Y.Z` on main.
 `herdrok update` shows the entries added since your version.
 
+## 1.3.1 (2026-12-23)
+- Agents list: the first agent in a space is its main agent, whatever it is. A space started with codex now shows codex with the space name, and a Claude or grok opened beside it later sits under it as `↳ <name>`. Before, codex got an arrow with nothing above it.
+
 ## 1.3.0 (2026-12-19)
 - Agents list: helpers (reviewers, named workers like `codex-745`) sit indented under their Claude as `↳ <name>` in dark yellow; an agent running a space on its own shows the space's name (`ØRG Intranet · codex`); a Claude is one line. Kept up by the new `herdr-sidebar` login item.
 
