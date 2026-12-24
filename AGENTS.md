@@ -249,7 +249,9 @@ and loaded → leave it running; otherwise bootout (if loaded), write, bootstrap
 `herdr integration install` for claude/codex/grok/opencode if that CLI exists and the integration isn't
 `current` → Claude skills and status line (sections 6c, 6d) → plugins (6b) → Vibe hooks (6a)
 → check every `yes` session answers `status: running` (waits up to 10 s each), the config
-reloads with `"diagnostics":[]`, and `~/.local/bin` is on PATH → print manual steps.
+reloads with `"diagnostics":[]`, and `~/.local/bin` is on PATH (if not: add it to `~/.zprofile`
+unless `.zshenv`, `.zprofile` or `.zshrc` already has it) → print manual steps, and last, when
+this terminal's PATH lacks it, how to make `hs` work here.
 
 **Rerunning restarts only sessions whose login item changed. A restart ends every program
 running in that session**, Claude sessions included. They are resumed, but anything they
