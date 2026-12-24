@@ -214,8 +214,18 @@ for sess in $login_sessions; do
 done
 rc=$(herdr server reload-config 2>/dev/null || true)
 [[ "$rc" == *'"diagnostics":[]'* ]] && print -- "  config loads with no warnings" || warn "herdr config reload reported: $rc"
+# ~/.local/bin on PATH: added to ~/.zprofile unless one of zsh's startup files already does it.
+# This terminal keeps its old PATH either way, so the last lines below say what to do.
+pathline='export PATH="$HOME/.local/bin:$PATH"' newpath=""
 if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
-  warn '~/.local/bin is not on your PATH. Add this line to ~/.zprofile, then open a new terminal:  export PATH="$HOME/.local/bin:$PATH"'
+  newpath=1 zd=${ZDOTDIR:-$HOME}
+  if grep -qsE '^[^#]*PATH.*\.local/bin' $zd/.zshenv $zd/.zprofile $zd/.zshrc; then
+    print -- "  ~/.local/bin is already in your zsh startup files"
+  elif { print -r -- $'\n# added by herdrok: its commands (hs, herdrok, ...) are in ~/.local/bin\n'"$pathline" >> $zd/.zprofile } 2>/dev/null; then
+    print -- "  added ~/.local/bin to your PATH in $zd/.zprofile"
+  else
+    warn "could not write $zd/.zprofile. Add this line to it yourself:  $pathline"
+  fi
 fi
 
 # --- 8. manual steps ------------------------------------------------------------
@@ -226,3 +236,8 @@ print -- "  - claude auth login   (if Claude Code is not logged in yet)"
 print -- ""
 print -- "herdrok $(<$repo/VERSION) installed. Updates: herdrok update (herdrok update --check only looks)"
 if (( ${#warnings} )); then print -- "Done, with ${#warnings} warning(s) above."; else print -- "Done. Run hs (or herdr-session) to pick a session. Cheat sheets: hs help / hs keys"; fi
+if [[ -n $newpath ]]; then
+  print -- ""
+  print -- "This terminal can't find hs yet. Open a new terminal, or run this here first:"
+  print -r -- "  $pathline"
+fi

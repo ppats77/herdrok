@@ -149,6 +149,26 @@ check "PATH hint when ~/.local/bin missing" grep -qF 'export PATH="$HOME/.local/
 TEST_PATH="$H/.local/bin:$STUBS:/usr/bin:/bin" runinstall
 check "no PATH hint when ~/.local/bin present" test -z "$(grep -F 'export PATH="$HOME/.local/bin' $T/out)"
 
+# ---------- PATH: added to ~/.zprofile once, unless a zsh startup file already has it ----------
+newhome; print -n 'export MINE=1' > $H/.zprofile     # no newline at the end
+runinstall
+check "PATH: added to .zprofile" grep -qxF 'export PATH="$HOME/.local/bin:$PATH"' $H/.zprofile
+check "PATH: own .zprofile line kept" grep -qx 'export MINE=1' $H/.zprofile
+check "PATH: a new terminal finds hs" test "$(env -i HOME=$H PATH=/usr/bin:/bin /bin/zsh -lc 'whence -p hs')" = "$H/.local/bin/hs"
+check "PATH: ends with what to do in this terminal" test "$(tail -1 $T/out)" = '  export PATH="$HOME/.local/bin:$PATH"'
+runinstall
+check "PATH: second run does not add it again" test "$(grep -c 'local/bin:' $H/.zprofile)" -eq 1
+newhome; print 'export PATH="$HOME/.local/bin:$PATH"' > $H/.zshrc; runinstall
+check "PATH: already in .zshrc: .zprofile not made" test ! -e $H/.zprofile
+check "PATH: already in .zshrc: still says what to do here" grep -q "can't find hs yet" $T/out
+newhome; print '# export PATH="$HOME/.local/bin:$PATH"' > $H/.zshrc; runinstall
+check "PATH: a commented line does not count" test -f $H/.zprofile
+newhome; mkdir $H/.zprofile; runinstall; rc=$?
+check "PATH: .zprofile not writable: exits 0 (got $rc)" test $rc -eq 0
+check "PATH: .zprofile not writable: says to add it yourself" grep -q 'Add this line to it yourself' $T/out
+newhome; TEST_PATH="$H/.local/bin:$STUBS:/usr/bin:/bin" runinstall
+check "PATH: already on PATH: startup files left alone" test ! -e $H/.zprofile
+
 # ---------- small fix 1: a login item that fails to load is not reported as loaded ----------
 newhome
 env -i HOME=$H PATH="$STUBS:/usr/bin:/bin" STUB_LOG=$STUB_LOG STUB_STATE=$STUB_STATE STUB_BOOTSTRAP_FAIL=1 \

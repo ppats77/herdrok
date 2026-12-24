@@ -51,7 +51,7 @@ Then, once per Mac:
 
 1. iTerm2 → Settings → Profiles → Keys → **Left Option key: Esc+** (Herdr's and Claude's `alt` shortcuts need it).
 2. `claude auth login`, if Claude Code isn't logged in yet.
-3. If the installer says `~/.local/bin` is not on your PATH, add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zprofile` and open a new terminal.
+3. If the installer ends by saying this terminal can't find `hs` yet, open a new terminal. (It adds `~/.local/bin` to your PATH in `~/.zprofile` when your zsh startup files don't have it.)
 
 <details>
 <summary><b>What the installer does</b> (safe to run again at any time)</summary>
